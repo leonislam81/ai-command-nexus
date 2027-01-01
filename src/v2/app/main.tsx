@@ -20,8 +20,6 @@ import {
   Ellipsis,
   Menu,
   X,
-  Minus,
-  Square,
   ArrowRight,
   Check,
 } from "lucide-react";
@@ -48,9 +46,15 @@ type Dialog =
   | "locked"
   | "review"
   | null;
-function windowAction(action: string) {
-  if (isTauri()) void invoke("window_control", { action });
-}
+const native = isTauri() && navigator.userAgent.includes("Windows");
+const providerKey = (id: string) =>
+  id === "meta-color" ? "muse" : id.replace("-color", "");
+type ResponseData = {
+  accounts: Omit<Profile, "status">[];
+  pending: string | null;
+  cleanup: number;
+};
+
 function App() {
   const [prefs, setPrefs] = useState(preferences),
     [stored, setStored] = useState(true);
@@ -76,6 +80,69 @@ function App() {
     [edit, setEdit] = useState<Profile>(),
     [message, notify] = useState("");
   const serial = useRef(0);
+
+  const busy = useRef(false);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [error, setError] = useState(""),
+    [working, setWorking] = useState(false),
+    [cleanup, setCleanup] = useState(false);
+  const [nickname, setNickname] = useState("");
+  async function run(
+    action: { type: string; [k: string]: unknown },
+    done?: (r: ResponseData) => void,
+  ) {
+    if (busy.current) return;
+    busy.current = true;
+    setWorking(true);
+    setError("");
+    try {
+      const r = await invoke<ResponseData>("profile_action", { action });
+      setList(
+        r.accounts.map((a) => ({
+          ...a,
+          providerId: platforms.find((p) => providerKey(p.id) === a.providerId)!
+            .id,
+          status: "unknown",
+        })),
+      );
+      setCleanup(!!r.cleanup);
+      setPendingId(r.pending);
+      done?.(r);
+    } catch {
+      setError(
+        action.type === "save"
+          ? t(
+              "Finish signing in and return to the provider home page. Keep its window open.",
+              "লগইন শেষে সাইটের মূল পাতায় ফিরুন। উইন্ডো খোলা রাখুন।",
+            )
+          : t(
+              "Could not complete this action. Please retry.",
+              "কাজটি শেষ হয়নি। আবার চেষ্টা করুন।",
+            ),
+      );
+    } finally {
+      busy.current = false;
+      setWorking(false);
+    }
+  }
+  useEffect(() => {
+    if (native)
+      void run({ type: "list" }, (r) => {
+        if (r.pending)
+          void Promise.resolve().then(() =>
+            run({ type: "cancel", id: r.pending }),
+          );
+      });
+  }, []);
+  function metadata(a: Profile) {
+    return {
+      id: a.id,
+      alias: a.alias.trim() || platform(a.providerId).label,
+      star: a.star,
+      folder: a.folder,
+    };
+  }
+
   const folders = [
     t("Personal", "ব্যক্তিগত"),
     t("Work", "অফিস"),
@@ -105,7 +172,7 @@ function App() {
   ];
   const active = list.find((a) => a.id === session.activeId),
     pending = session.pending;
-  const connected = list.filter((a) => a.status === "verified");
+  const connected = list.filter((a) => native || a.status === "verified");
   const name = (a: Profile) => (mask ? t("Account", "অ্যাকাউন্ট") : a.alias);
   const match = (a: Profile, q: string) =>
     [name(a), platform(a.providerId).label, a.tag, folders[a.folder]]
@@ -132,6 +199,18 @@ function App() {
     notify("");
   }
   function close() {
+    if (native) {
+      if (busy.current) return;
+      if (pendingId) {
+        void run({ type: "cancel", id: pendingId }, () => {
+          show(null);
+          setSession((s) => ({ ...s, pending: null }));
+          setFind("");
+        });
+        return;
+      }
+      setError("");
+    }
     if (pending) setSession(finish(session, pending.sequence, null));
     show(null);
     setFind("");
@@ -144,6 +223,15 @@ function App() {
     notify("");
   }
   function open(a: Profile) {
+    if (native) {
+      void run({ type: "open", id: a.id }, () => {
+        show(null);
+        setFind("");
+        setSession({ ...initialState, activeId: a.id });
+        navigate(3);
+      });
+      return;
+    }
     const next = begin(session, openAccount(platforms, list, a.id));
     if (next.pending?.intent.type === "reconnect") {
       setSession(next);
@@ -157,11 +245,40 @@ function App() {
     navigate(3);
   }
   function choose(id: string) {
+    if (native) {
+      void run({ type: "add", provider: providerKey(id) }, () => {
+        setNickname("");
+        setSession(begin(session, addAccount(platforms, id)));
+        show("pending");
+      });
+      return;
+    }
     setSession(begin(session, addAccount(platforms, id)));
     show("pending");
   }
   function complete() {
     if (!pending) return;
+    if (native) {
+      void run(
+        {
+          type: "save",
+          id: pendingId,
+          alias: nickname.trim() || platform(pending.intent.providerId).label,
+          folder: 0,
+          star: true,
+        },
+        (r) => {
+          setEdit({
+            ...r.accounts.find((a) => a.id === pendingId)!,
+            providerId: pending.intent.providerId,
+            status: "unknown",
+          });
+          setSession({ ...initialState, activeId: pendingId });
+          show("done");
+        },
+      );
+      return;
+    }
     const { intent, sequence } = pending;
     const n = ++serial.current;
     const a: Profile =
@@ -188,8 +305,18 @@ function App() {
     setEdit(a);
     show("done");
   }
-  function commit() {
+  async function commit() {
     if (!edit) return;
+    if (native) {
+      let saved = false;
+      await run({ type: "edit", ...metadata(edit) }, () => {
+        saved = true;
+        show(null);
+        setEdit(undefined);
+        if (dialog === "done") navigate(3);
+      });
+      return saved;
+    }
     setList(
       list.map((a) =>
         a.id === edit.id ? { ...edit, alias: edit.alias.trim() || a.alias } : a,
@@ -199,6 +326,14 @@ function App() {
     close();
   }
   function lock() {
+    if (native) {
+      if (!busy.current)
+        void run({ type: "hide" }, () => {
+          setMenu(false);
+          show("locked");
+        });
+      return;
+    }
     close();
     setMenu(false);
     show("locked");
@@ -216,7 +351,8 @@ function App() {
     return () => window.removeEventListener("keydown", key);
   }, [dialog]);
   useEffect(() => {
-    if (!idle || dialog === "locked") return;
+    if (!idle || dialog === "locked" || (native && dialog === "pending"))
+      return;
     let timer: number;
     function reset() {
       clearTimeout(timer);
@@ -250,7 +386,11 @@ function App() {
   );
   const state = (a: Profile) => (
     <span className={"status " + (a.status === "expired" ? "bad" : "")}>
-      {a.status === "expired" ? reconnect : t("Connected", "সংযুক্ত")}
+      {native
+        ? t("Saved", "সংরক্ষিত")
+        : a.status === "expired"
+          ? reconnect
+          : t("Connected", "সংযুক্ত")}
     </span>
   );
   function nav(i: number) {
@@ -287,23 +427,27 @@ function App() {
         {t("All your AI accounts in one place", "এক জায়গায় সব এআই অ্যাকাউন্ট")}
       </h1>
       <p>
-        {t(
-          "Choose a platform to get started. This preview uses temporary accounts only.",
-          "শুরু করতে প্ল্যাটফর্ম বাছুন। এই প্রিভিউতে শুধু অস্থায়ী নমুনা অ্যাকাউন্ট ব্যবহার করা হয়।",
-        )}
+        {native
+          ? t(
+              "Choose a platform and sign in directly in its own window.",
+              "প্ল্যাটফর্ম বেছে নিয়ে তার নিজস্ব উইন্ডোতে লগইন করুন।",
+            )
+          : t("Explore temporary accounts.", "নমুনা অ্যাকাউন্ট দেখুন।")}
       </p>
       <div className="row">
         {addButton}
-        <button
-          className="outline"
-          onClick={() => {
-            setList(sample());
-            serial.current = 7;
-            navigate(0);
-          }}
-        >
-          {t("Explore sample accounts", "নমুনা দেখুন")}
-        </button>
+        {!native && (
+          <button
+            className="outline"
+            onClick={() => {
+              setList(sample());
+              serial.current = 7;
+              navigate(0);
+            }}
+          >
+            {t("Explore sample accounts", "নমুনা দেখুন")}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -324,7 +468,9 @@ function App() {
             {new Set(list.map((a) => a.providerId)).size}{" "}
             {t("platforms", "প্ল্যাটফর্ম")} ·{" "}
             <span className="txt">
-              {connected.length} {t("connected", "সংযুক্ত")}
+              {native
+                ? t("On this device", "এই ডিভাইসে")
+                : connected.length + " " + t("connected", "সংযুক্ত")}
             </span>
           </p>
         </div>
@@ -360,7 +506,9 @@ function App() {
             {[
               t("All accounts", "সব অ্যাকাউন্ট"),
               titles[2],
-              reconnect + " · " + (list.length - connected.length),
+              ...(native
+                ? []
+                : [reconnect + " · " + (list.length - connected.length)]),
             ].map((s, i) => (
               <button
                 key={i}
@@ -490,7 +638,7 @@ function App() {
       <>
         <div className="tags">
           {list
-            .filter((a) => page === 3 || a.status === "verified")
+            .filter((a) => native || page === 3 || a.status === "verified")
             .map((a) => (
               <button
                 key={a.id}
@@ -558,9 +706,15 @@ function App() {
                   <div className="bubble info">{sent}</div>
                 )}
                 <p>
-                  {t(
-                    "Preview workspace · No live connection",
-                    "নমুনা ওয়ার্কস্পেস · লাইভ সংযোগ নেই",
+                  {native && page === 3 ? (
+                    <button className="primary" onClick={() => open(a)}>
+                      {t("Open profile", "প্রোফাইল খুলুন")}
+                    </button>
+                  ) : (
+                    t(
+                      "Preview workspace · No live connection",
+                      "নমুনা ওয়ার্কস্পেস · লাইভ সংযোগ নেই",
+                    )
                   )}
                 </p>
               </div>
@@ -576,28 +730,14 @@ function App() {
     switch: swap,
     pending:
       pending?.intent.type === "reconnect" ? reconnect : t("Sign in", "লগইন"),
-    done: t("Connected", "সংযুক্ত হয়েছে"),
+    done: native
+      ? t("Profile saved", "প্রোফাইল সংরক্ষিত")
+      : t("Connected", "সংযুক্ত হয়েছে"),
     details: t("Account details", "অ্যাকাউন্টের তথ্য"),
     remove: t("Remove account?", "অ্যাকাউন্ট সরাবেন?"),
     review: t("Review required", "যাচাই প্রয়োজন"),
     locked: "",
   };
-  const win = isTauri() && (
-    <>
-      <button aria-label="Minimize" onClick={() => windowAction("minimize")}>
-        <Minus />
-      </button>
-      <button
-        aria-label="Maximize"
-        onClick={() => windowAction("toggle_maximize")}
-      >
-        <Square />
-      </button>
-      <button aria-label="Close window" onClick={() => windowAction("close")}>
-        <X />
-      </button>
-    </>
-  );
   if (dialog === "locked")
     return (
       <div className="lock">
@@ -608,7 +748,6 @@ function App() {
           <button className="primary" onClick={close}>
             {t("Unlock preview", "প্রিভিউ খুলুন")}
           </button>
-          {win}
         </div>
       </div>
     );
@@ -644,15 +783,7 @@ function App() {
         {[7, 8].map(nav)}
       </aside>
       <div className="body">
-        <header
-          className="bar"
-          onMouseDown={(e) => {
-            if (e.button === 0 && !(e.target as HTMLElement).closest("button"))
-              windowAction(
-                e.detail === 2 ? "toggle_maximize" : "start_dragging",
-              );
-          }}
-        >
+        <header className="bar">
           <button
             className="mobile"
             aria-label="Menu"
@@ -664,7 +795,9 @@ function App() {
           <b className="crumb">{titles[page]}</b>
           <span className="sp" />
           <small className="chip">
-            {t("Preview · Sample data", "প্রিভিউ · নমুনা তথ্য")}
+            {native
+              ? t("Local profiles", "লোকাল প্রোফাইল")
+              : t("Preview · Sample data", "প্রিভিউ · নমুনা তথ্য")}
           </small>
           <button onClick={() => toggle("bn")}>{bn ? "EN" : "বাংলা"}</button>
           <button aria-label="Theme" onClick={() => toggle("light")}>
@@ -677,9 +810,24 @@ function App() {
             <Repeat2 />
             {swap} <kbd>Ctrl K</kbd>
           </button>
-          {win}
         </header>
         <main className="page">
+          {!dialog && error && (
+            <div role="alert" className="notice">
+              {error}{" "}
+              <button onClick={() => run({ type: "list" })}>
+                {t("Reload", "আবার দেখুন")}
+              </button>
+            </div>
+          )}
+          {cleanup && (
+            <p>
+              {t(
+                "A removed profile is awaiting file cleanup. Restart to retry.",
+                "একটি প্রোফাইলের ফাইল মুছতে অ্যাপ আবার খুলুন।",
+              )}
+            </p>
+          )}
           {message && (
             <div role="status" className="notice">
               {message}
@@ -731,10 +879,12 @@ function App() {
                     Ctrl K · {swap}　 Ctrl N · {add}　 Esc · {t("Close", "বন্ধ")}
                   </p>
                   <p>
-                    {t(
-                      "Only preferences persist. Sample accounts and prompts reset on reload.",
-                      "শুধু সেটিংস সংরক্ষিত হয়। রিলোডে নমুনা অ্যাকাউন্ট ও প্রম্পট মুছে যাবে।",
-                    )}
+                    {native
+                      ? t(
+                          "Profiles stay on this device. Each site controls its own login and expiry.",
+                          "প্রোফাইল এই ডিভাইসেই থাকে। লগইন ও মেয়াদ সংশ্লিষ্ট সাইট নিয়ন্ত্রণ করে।",
+                        )
+                      : t("Only preferences persist.", "শুধু সেটিংস সংরক্ষিত হয়।")}
                   </p>
                 </div>
               ) : (
@@ -751,6 +901,12 @@ function App() {
           close={close}
           large={dialog === "all"}
         >
+          {error && (
+            <p role="alert" className="gold">
+              {error}
+            </p>
+          )}
+          {working && <p role="status">{t("Working…", "অপেক্ষা করুন…")}</p>}
           {(dialog === "add" || dialog === "all") && (
             <>
               <p>
@@ -841,13 +997,34 @@ function App() {
               <Mark id={pending.intent.providerId} />
               <h2>{platform(pending.intent.providerId).label}</h2>
               <p>
-                {t(
-                  "Preview only. No credentials or network connection used.",
-                  "শুধু প্রিভিউ। পাসওয়ার্ড বা ইন্টারনেট লাগবে না।",
-                )}
+                {native
+                  ? t(
+                      "Sign in on the official site. Keep that window open, then return here to save the profile. Saving does not verify login.",
+                      "সাইটে লগইন করে উইন্ডো খোলা রাখুন। এখানে ফিরে প্রোফাইল সংরক্ষণ করুন। লগইন স্বয়ংক্রিয়ভাবে যাচাই হয় না।",
+                    )
+                  : t("Preview only.", "শুধু প্রিভিউ।")}
               </p>
+              {native && (
+                <input
+                  className="wide"
+                  placeholder={t("Nickname (optional)", "ডাকনাম (ঐচ্ছিক)")}
+                  value={nickname}
+                  maxLength={48}
+                  onChange={(e) => setNickname(e.target.value)}
+                />
+              )}
+              {native && (
+                <button
+                  className="outline"
+                  onClick={() => run({ type: "resume", id: pendingId })}
+                >
+                  {t("Return to sign-in", "লগইনে ফিরুন")}
+                </button>
+              )}
               <button className="primary" onClick={complete}>
-                {t("Continue preview", "প্রিভিউ চালিয়ে যান")}
+                {native
+                  ? t("Save profile", "প্রোফাইল সংরক্ষণ")
+                  : t("Continue preview", "প্রিভিউ চালিয়ে যান")}
               </button>
               <button
                 onClick={() => {
@@ -916,9 +1093,8 @@ function App() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      commit();
-                      picker("add");
+                    onClick={async () => {
+                      if ((await commit()) !== false) picker("add");
                     }}
                   >
                     {t("Add another", "আরেকটি যোগ করুন")}
@@ -935,9 +1111,25 @@ function App() {
           {dialog === "remove" && edit && (
             <>
               {who(edit)}
+              {native && (
+                <p>
+                  {t(
+                    "This deletes local sign-in data for this profile. It does not delete the online account.",
+                    "এই প্রোফাইলের লোকাল লগইন ডেটা মুছে যাবে। অনলাইন অ্যাকাউন্ট থাকবে।",
+                  )}
+                </p>
+              )}
               <button
                 className="danger"
                 onClick={() => {
+                  if (native) {
+                    void run({ type: "remove", id: edit.id }, () => {
+                      if (active?.id === edit.id) setSession(initialState);
+                      show(null);
+                      setEdit(undefined);
+                    });
+                    return;
+                  }
                   setList(list.filter((x) => x.id !== edit.id));
                   select(selected.filter((id) => id !== edit.id));
                   if (session.activeId === edit.id)

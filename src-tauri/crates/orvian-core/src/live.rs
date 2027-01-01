@@ -1,0 +1,161 @@
+use super::*;
+#[derive(serde::Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub id: String,
+    pub provider_id: String,
+    pub alias: String,
+    pub folder: u8,
+    pub star: bool,
+    pub used: i64,
+    pub tag: String,
+}
+impl Catalog {
+    pub(super) fn upgrade(mut self) -> Result<Self> {
+        let tx = self.0.transaction()?;
+        if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))? == 2 {
+            tx.execute_batch("ALTER TABLE accounts ADD COLUMN folder INTEGER NOT NULL DEFAULT 0 CHECK(folder BETWEEN 0 AND 2);
+ALTER TABLE accounts ADD COLUMN star INTEGER NOT NULL DEFAULT 0 CHECK(star IN(0,1));
+ALTER TABLE accounts ADD COLUMN used INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE accounts ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE retired(id TEXT PRIMARY KEY NOT NULL) STRICT;
+INSERT OR IGNORE INTO providers VALUES ('openai','ChatGPT',NULL,'builtin'),('claude','Claude',NULL,'builtin'),('perplexity','Perplexity',NULL,'builtin'),('deepseek','DeepSeek',NULL,'builtin'),('grok','Grok',NULL,'builtin'),('manus','Manus',NULL,'builtin'),('copilot','Copilot',NULL,'builtin'),('qwen','Qwen',NULL,'builtin'),('mistral','Mistral',NULL,'builtin'),('kimi','Kimi',NULL,'builtin');
+PRAGMA user_version=3;")?;
+        }
+        tx.commit()?;
+        Ok(self)
+    }
+    pub fn stage(&mut self, provider: &str, now: i64) -> Result<Profile> {
+        let tx = self.0.transaction()?;
+        let label: String = tx.query_row(
+            "SELECT label FROM providers WHERE id=? AND status='builtin'",
+            [provider],
+            |r| r.get(0),
+        )?;
+        let p = insert(&tx, provider, &label, now, None)?;
+        tx.execute(
+            "UPDATE accounts SET pending=1,star=1 WHERE id=?",
+            [p.account_id.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(p)
+    }
+    pub fn entries(&self) -> Result<Vec<Entry>> {
+        let mut stmt=self.0.prepare("SELECT a.id,a.provider_id,a.alias,a.folder,a.star,a.used,a.rowid FROM accounts a JOIN providers v ON a.provider_id=v.id JOIN profiles p ON p.account_id=a.id WHERE v.status='builtin' AND pending=0 ORDER BY used DESC,a.rowid DESC")?;
+        let result = stmt
+            .query_map([], |r| {
+                Ok(Entry {
+                    id: r.get(0)?,
+                    provider_id: r.get(1)?,
+                    alias: r.get(2)?,
+                    folder: r.get(3)?,
+                    star: r.get(4)?,
+                    used: r.get(5)?,
+                    tag: format!("#{:02}", r.get::<_, i64>(6)?),
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(result)
+    }
+    pub fn require(&self, id: Uuid, pending: bool) -> Result<Profile> {
+        self.0.query_row(
+            "SELECT 1 FROM accounts WHERE id=? AND pending=?",
+            params![id.to_string(), pending],
+            |_| Ok(()),
+        )?;
+        self.profile(id)
+    }
+    pub fn update(
+        &self,
+        id: Uuid,
+        alias: &str,
+        folder: u8,
+        star: bool,
+        activate: Option<i64>,
+    ) -> Result<()> {
+        let alias = alias.trim();
+        if alias.is_empty()
+            || alias.chars().count() > 48
+            || alias.chars().any(char::is_control)
+            || folder > 2
+        {
+            return Err("Invalid metadata".into());
+        }
+        self.require(id, activate.is_some())?;
+        if self.0.execute("UPDATE accounts SET alias=?,folder=?,star=?,pending=0,used=coalesce(?,used) WHERE id=? AND pending=?",params![alias,folder,star,activate,id.to_string(),activate.is_some()])?!=1{return Err("Missing account".into())}
+        Ok(())
+    }
+    pub fn touch(&self, id: Uuid, now: i64) -> Result<()> {
+        self.require(id, false)?;
+        self.0.execute(
+            "UPDATE accounts SET used=? WHERE id=?",
+            params![now, id.to_string()],
+        )?;
+        Ok(())
+    }
+    pub fn retire(&mut self, id: Option<Uuid>) -> Result<()> {
+        let tx = self.0.transaction()?;
+        let key = id.map(|i| i.to_string());
+        tx.execute("INSERT OR IGNORE INTO retired SELECT p.id FROM profiles p JOIN accounts a ON a.id=p.account_id WHERE a.id=?1 OR (?1 IS NULL AND pending=1)",[&key])?;
+        tx.execute(
+            "DELETE FROM accounts WHERE id=?1 OR (?1 IS NULL AND pending=1)",
+            [&key],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn sweep(&self, root: &Path) -> Result<usize> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT id FROM retired WHERE id NOT IN (SELECT id FROM profiles)")?;
+        let ids = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(stmt);
+        let mut left = 0;
+        for raw in ids {
+            let id = Uuid::parse_str(&raw)?;
+            let path = root.join("profiles-v2").join(id.to_string());
+            if let Err(e) = std::fs::remove_dir_all(path) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    left += 1;
+                    continue;
+                }
+            }
+            self.0.execute("DELETE FROM retired WHERE id=?", [raw])?;
+        }
+        Ok(left)
+    }
+}
+#[test]
+fn staged_profiles_are_private_until_saved() -> Result<()> {
+    let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let mut db = Catalog::open(&root)?;
+    let a = db.stage("openai", 1)?;
+    let b = db.stage("openai", 2)?;
+    assert!(db.entries()?.is_empty());
+    assert!(db.require(a.account_id, false).is_err());
+    for p in [&a, &b] {
+        std::fs::create_dir_all(p.directory(&root))?;
+        db.update(p.account_id, "Same", 2, true, Some(3))?;
+    }
+    assert!(db.update(a.account_id, "Same", 2, true, Some(4)).is_err());
+    assert!(db.update(a.account_id, "", 2, true, None).is_err());
+    assert!(db.update(a.account_id, "x", 3, true, None).is_err());
+    let c = db.stage("gemini", 4)?;
+    std::fs::create_dir_all(c.directory(&root))?;
+    drop(db);
+    let mut db = Catalog::open(&root)?;
+    db.retire(None)?;
+    db.sweep(&root)?;
+    assert!(!c.directory(&root).exists());
+    assert_eq!(db.entries()?.len(), 2);
+    db.retire(Some(a.account_id))?;
+    db.sweep(&root)?;
+    assert!(!a.directory(&root).exists());
+    assert!(b.directory(&root).exists());
+    assert_eq!(db.entries()?[0].alias, "Same");
+    drop(db);
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}

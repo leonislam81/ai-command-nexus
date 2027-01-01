@@ -57,7 +57,10 @@ export function Sheet({
       ref={ref}
       className={"sheet " + (large ? "large" : "")}
       aria-label={title}
-      onCancel={close}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
     >
       <div className="row">
         <h2>{title}</h2>
@@ -113,7 +116,7 @@ export function Quick({
         <span
           className="dot"
           style={{
-            color: a.status === "verified" ? "var(--mint)" : "var(--warn)",
+            color: a.status !== "expired" ? "var(--mint)" : "var(--warn)",
           }}
         />
       </div>

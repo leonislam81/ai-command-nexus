@@ -1,4 +1,5 @@
 const APP_COMMANDS: &[&str] = &[
+  "profile_action",
   "get_manager_state",
   "select_provider",
   "add_account",

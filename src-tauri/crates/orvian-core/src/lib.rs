@@ -1,5 +1,7 @@
 //! Orvian 2 domain. No IPC, credential storage or network requests.
+mod live;
 mod migration;
+pub use live::Entry;
 pub use migration::{ImportPlan, Summary};
 use rusqlite::{params, Connection, OpenFlags};
 use std::{
@@ -57,7 +59,7 @@ impl Catalog {
         let db = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         let valid: bool = db.query_row(
             "SELECT (SELECT application_id FROM pragma_application_id)=1330796082
-             AND (SELECT user_version FROM pragma_user_version)=2",
+             AND (SELECT user_version FROM pragma_user_version) IN (2,3)",
             [],
             |r| r.get(0),
         )?;
@@ -65,7 +67,7 @@ impl Catalog {
             return Err("Unexpected catalog format".into());
         }
         db.pragma_update(None, "foreign_keys", true)?;
-        Ok(Self(db))
+        Self(db).upgrade()
     }
 
     fn initialize(mut db: Connection) -> Result<Self> {
@@ -73,7 +75,7 @@ impl Catalog {
         let tx = db.transaction()?;
         tx.execute_batch(include_str!("schema.sql"))?;
         tx.commit()?;
-        Ok(Self(db))
+        Self(db).upgrade()
     }
 
     /// A fresh slot is not proof of login. Never reuse another profile for the same provider.

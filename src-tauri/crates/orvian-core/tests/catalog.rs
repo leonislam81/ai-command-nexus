@@ -134,6 +134,7 @@ fn failed_import_is_atomic() -> Result<()> {
     drop(dir.fixture()?);
     let mut db = Catalog::open(&dir.0)?;
     let check = Connection::open(dir.catalog())?;
+    let before: usize = check.query_row("SELECT count(*) FROM providers", [], |r| r.get(0))?;
     check.execute_batch(
         "CREATE TRIGGER fail BEFORE INSERT ON accounts WHEN NEW.provider_id='retired'
     BEGIN SELECT RAISE(ABORT,'simulated failure'); END;",
@@ -143,7 +144,7 @@ fn failed_import_is_atomic() -> Result<()> {
     assert_eq!(
         check.query_row("SELECT count(*) FROM providers", [], |r| r
             .get::<_, usize>(0))?,
-        2
+        before
     );
     Ok(())
 }

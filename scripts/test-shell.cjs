@@ -88,6 +88,70 @@ const assert = require("node:assert/strict");
   await click("প্রিভিউ খুলুন");
   assert.deepEqual(errors, []);
   console.log("UI passed");
+  // Exercise the desktop UI contract independently of credentials or network.
+  await p.setViewportSize({ width: 1280, height: 850 });
+  await p.addInitScript(() => {
+    localStorage.clear();
+    window.isTauri = true;
+    window.calls = [];
+    let accounts = [],
+      pending = null,
+      index = 0;
+    window.__TAURI_INTERNALS__ = {
+      invoke: async (cmd, { action: a }) => {
+        if (cmd !== "profile_action") throw Error("unexpected command");
+        window.calls.push(a);
+        if (a.type === "add") pending = "slot" + ++index;
+        if (a.type === "cancel") pending = null;
+        if (a.type === "save") {
+          if (!pending || a.id !== pending) throw Error("missing pending ID");
+          accounts.unshift({
+            ...a,
+            providerId: "openai",
+            tag: "#0" + index,
+            used: Date.now(),
+          });
+          pending = null;
+        }
+        if (a.type === "remove")
+          accounts = accounts.filter((x) => x.id !== a.id);
+        return { accounts, pending, cleanup: 0 };
+      },
+    };
+  });
+  await p.reload();
+  await btn("Add account");
+  await click("ChatGPT");
+  await btn("Return to sign-in");
+  await btn("Cancel");
+  for (let i = 0; i < 2; i++) {
+    await btn("Add account");
+    await click("ChatGPT");
+    await p.fill("dialog input", "Same");
+    await btn("Save profile");
+    await click("Workspace");
+    await btn("Dashboard");
+  }
+  await key("Control+k");
+  await p.fill("dialog input", "#02");
+  await key("Enter");
+  await btn("Open profile");
+  assert.deepEqual(
+    await p.evaluate(() =>
+      window.calls.filter((c) => c.type === "open").map((c) => c.id),
+    ),
+    ["slot2", "slot2"],
+  );
+  await btn("Dashboard");
+  await btn("Details #02");
+  await btn("Remove");
+  await btn("Confirm removal");
+  await p
+    .getByRole("button", { name: "Details #02" })
+    .waitFor({ state: "hidden" });
+  assert.deepEqual(errors, []);
+  console.log("Desktop IPC interface passed (test adapter)");
+
   await b.close();
   await server.close();
 })().catch((e) => {

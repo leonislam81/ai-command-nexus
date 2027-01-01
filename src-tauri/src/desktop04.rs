@@ -1,0 +1,408 @@
+use orvian_core::{Catalog, Entry, Profile, PREVIEW_ID};
+use std::{
+    path::PathBuf,
+    sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use uuid::Uuid;
+type Result<T> = orvian_core::Result<T>;
+
+fn hosts(id: &str) -> Result<&'static [&'static str]> {
+    Ok(match id {
+        "openai" => &["chatgpt.com", "auth.openai.com", "auth0.openai.com"],
+        "gemini" => &["gemini.google.com", "accounts.google.com"],
+        "claude" => &["claude.ai", "accounts.google.com"],
+        "perplexity" => &["www.perplexity.ai", "perplexity.ai", "accounts.google.com"],
+        "deepseek" => &["chat.deepseek.com", "accounts.google.com"],
+        "grok" => &["grok.com", "accounts.x.ai", "accounts.google.com"],
+        "muse" => &["www.meta.ai", "meta.ai", "auth.meta.com"],
+        "manus" => &["manus.im", "accounts.google.com"],
+        "copilot" => &[
+            "copilot.microsoft.com",
+            "login.live.com",
+            "login.microsoftonline.com",
+        ],
+        "qwen" => &["chat.qwen.ai", "accounts.google.com"],
+        "mistral" => &["chat.mistral.ai", "auth.mistral.ai", "accounts.google.com"],
+        "kimi" => &["www.kimi.com", "accounts.google.com"],
+        _ => return Err("Unavailable".into()),
+    })
+}
+fn allowed(url: &Url, domains: &[&str]) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.host_str().is_some_and(|h| domains.contains(&h))
+}
+fn local(url: &Url) -> bool {
+    matches!(
+        (url.scheme(), url.host_str()),
+        ("http" | "https", Some("tauri.localhost"))
+    ) && url.port().is_none()
+        || (cfg!(debug_assertions)
+            && url.scheme() == "http"
+            && url.host_str() == Some("localhost")
+            && url.port() == Some(1420))
+}
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+fn label(id: Uuid) -> String {
+    format!("profile-{id}")
+}
+fn window(app: &AppHandle, id: Uuid) -> Option<WebviewWindow> {
+    app.get_webview_window(&label(id))
+}
+struct Desktop {
+    db: Catalog,
+    root: PathBuf,
+    pending: Option<Uuid>,
+}
+#[derive(serde::Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
+enum Action {
+    List,
+    Add {
+        provider: String,
+    },
+    Open {
+        id: UuidString,
+    },
+    Save {
+        id: UuidString,
+        alias: String,
+        folder: u8,
+        star: bool,
+    },
+    Edit {
+        id: UuidString,
+        alias: String,
+        folder: u8,
+        star: bool,
+    },
+    Remove {
+        id: UuidString,
+    },
+    Resume {
+        id: UuidString,
+    },
+    Cancel {
+        id: UuidString,
+    },
+    Hide,
+}
+#[derive(serde::Deserialize, Copy, Clone)]
+#[serde(try_from = "String")]
+struct UuidString(Uuid);
+impl TryFrom<String> for UuidString {
+    type Error = uuid::Error;
+    fn try_from(s: String) -> std::result::Result<Self, Self::Error> {
+        Uuid::parse_str(&s).map(Self)
+    }
+}
+#[derive(serde::Serialize)]
+struct Reply {
+    accounts: Vec<Entry>,
+    pending: Option<String>,
+    cleanup: usize,
+}
+impl Desktop {
+    fn launch(&self, app: &AppHandle, p: Profile) -> Result<()> {
+        let id = p.account_id();
+        let domains = hosts(p.provider_id())?;
+        let dir = p.directory(&self.root);
+        std::fs::create_dir_all(&dir)?;
+        if dir.canonicalize()?.parent()
+            != Some(self.root.canonicalize()?.join("profiles-v2").as_path())
+        {
+            return Err("Invalid profile".into());
+        }
+        let w = if let Some(w) = window(app, id) {
+            w
+        } else {
+            let url = Url::parse(&format!("https://{}/", domains[0]))?;
+            WebviewWindowBuilder::new(app, label(id), WebviewUrl::External(url))
+                .title(format!(
+                    "Orvian · {} · {}",
+                    domains[0],
+                    &id.to_string()[..8]
+                ))
+                .inner_size(1080., 760.)
+                .data_directory(dir)
+                .disable_drag_drop_handler()
+                .on_navigation(move |url| allowed(url, domains))
+                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+                .build()?
+        };
+        w.unminimize()?;
+        w.show()?;
+        w.set_focus()?;
+        for (k, other) in app.webview_windows() {
+            if k.starts_with("profile-") && k != label(id) {
+                other.hide()?;
+            }
+        }
+        Ok(())
+    }
+    fn dispose(&mut self, app: &AppHandle, id: Uuid) -> Result<()> {
+        if let Some(w) = window(app, id) {
+            w.destroy()?;
+        }
+        self.db.retire(Some(id))?;
+        if self.pending == Some(id) {
+            self.pending = None
+        }
+        Ok(())
+    }
+    fn run(&mut self, app: &AppHandle, action: Action) -> Result<Reply> {
+        match action {
+            Action::List => {}
+            Action::Hide => {
+                for (k, w) in app.webview_windows() {
+                    if k.starts_with("profile-") {
+                        w.hide()?;
+                    }
+                }
+            }
+            Action::Add { provider } if self.pending.is_none() => {
+                hosts(&provider)?;
+                let p = self.db.stage(&provider, now())?;
+                let id = p.account_id();
+                self.pending = Some(id);
+                if let Err(e) = self.launch(app, p) {
+                    self.dispose(app, id)?;
+                    return Err(e);
+                }
+            }
+            Action::Resume { id } if self.pending == Some(id.0) => {
+                self.launch(app, self.db.require(id.0, true)?)?
+            }
+            Action::Cancel { id } if self.pending == Some(id.0) => self.dispose(app, id.0)?,
+            Action::Save {
+                id,
+                alias,
+                folder,
+                star,
+            } if self.pending == Some(id.0) => {
+                let p = self.db.require(id.0, true)?;
+                let w = window(app, id.0).ok_or("Window closed")?;
+                let origin = hosts(p.provider_id())?;
+                if !allowed(&w.url()?, &origin[..1]) {
+                    return Err("Return to provider".into());
+                }
+                self.db.update(id.0, &alias, folder, star, Some(now()))?;
+                self.pending = None;
+            }
+            Action::Open { id } if self.pending.is_none() => {
+                let p = self.db.require(id.0, false)?;
+                self.launch(app, p)?;
+                self.db.touch(id.0, now())?;
+            }
+            Action::Edit {
+                id,
+                alias,
+                folder,
+                star,
+            } => self.db.update(id.0, &alias, folder, star, None)?,
+            Action::Remove { id } => {
+                self.db.require(id.0, false)?;
+                self.dispose(app, id.0)?;
+            }
+            _ => return Err("Unexpected operation".into()),
+        }
+        let mut accounts = self.db.entries()?;
+        accounts.retain(|a| hosts(&a.provider_id).is_ok());
+        Ok(Reply {
+            accounts,
+            pending: self.pending.map(|id| id.to_string()),
+            cleanup: self.db.sweep(&self.root).unwrap_or(1),
+        })
+    }
+}
+#[tauri::command]
+async fn profile_action(
+    webview: tauri::Webview,
+    app: AppHandle,
+    action: Action,
+    state: tauri::State<'_, Mutex<Desktop>>,
+) -> std::result::Result<Reply, String> {
+    if webview.label() != "manager"
+        || !webview.url().is_ok_and(|u| local(&u))
+        || app.config().identifier != PREVIEW_ID
+    {
+        return Err("Access denied".into());
+    }
+    state
+        .try_lock()
+        .map_err(|_| "Busy")?
+        .run(&app, action)
+        .map_err(|_| "Profile operation failed".to_string())
+}
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(w) = app.get_webview_window("manager") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
+        .setup(|app| {
+            if app.config().identifier != PREVIEW_ID {
+                return Err("Preview identity required".into());
+            }
+            let root = app.path().app_local_data_dir()?;
+            let mut db = Catalog::open(&root).map_err(|e| e.to_string())?;
+            db.retire(None).map_err(|e| e.to_string())?;
+            db.sweep(&root).map_err(|e| e.to_string())?;
+            app.manage(Mutex::new(Desktop {
+                db,
+                root,
+                pending: None,
+            }));
+            let w = WebviewWindowBuilder::new(app, "manager", WebviewUrl::App("index.html".into()))
+                .title("Orvian 2 · Accounts")
+                .inner_size(1300., 850.)
+                .min_inner_size(760., 520.)
+                .on_navigation(local)
+                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+                .build()?;
+            let handle = app.handle().clone();
+            w.on_window_event(move |e| {
+                if matches!(e, tauri::WindowEvent::Destroyed) {
+                    handle.exit(0)
+                }
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![profile_action])
+        .run(tauri::generate_context!())
+        .expect("Orvian preview startup failed")
+}
+#[test]
+fn exact_origins_only() {
+    let d = hosts("openai").unwrap();
+    for url in [
+        "http://chatgpt.com",
+        "https://chatgpt.com.test",
+        "https://evil.com@chatgpt.com",
+        "https://chatgpt.com:8443",
+        "file:///test",
+        "https://tauri.localhost",
+    ] {
+        assert!(!allowed(&Url::parse(url).unwrap(), d))
+    }
+    assert!(allowed(&Url::parse("https://chatgpt.com/").unwrap(), d));
+    assert!(hosts("../").is_err());
+    assert!(!local(&Url::parse("https://chatgpt.com").unwrap()))
+}
+
+// Uses an isolated scratch catalog and anonymous WebView2 profiles. Never reads site storage.
+#[test]
+#[ignore = "Requires a Windows desktop and access to provider home pages"]
+fn windows_profile_roundtrip() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let app = tauri::Builder::default()
+        .any_thread()
+        .setup(move |app| {
+            tauri::WindowBuilder::new(app, "test")
+                .visible(false)
+                .build()?;
+            let app = app.handle().clone();
+            std::thread::spawn(move || {
+                let check = || -> Result<()> {
+                    let root = std::env::temp_dir().join(format!("orvian-test-{}", Uuid::new_v4()));
+                    let mut d = Desktop {
+                        db: Catalog::open(&root)?,
+                        root: root.clone(),
+                        pending: None,
+                    };
+                    let mut ids = vec![];
+                    for _ in 0..2 {
+                        let r = d.run(
+                            &app,
+                            Action::Add {
+                                provider: "openai".into(),
+                            },
+                        )?;
+                        let id = UuidString(Uuid::parse_str(&r.pending.unwrap())?);
+                        let w = window(&app, id.0).unwrap();
+                        for _ in 0..100 {
+                            if allowed(&w.url()?, &["chatgpt.com"]) {
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(100));
+                        }
+                        d.run(
+                            &app,
+                            Action::Save {
+                                id,
+                                alias: "Test".into(),
+                                folder: 1,
+                                star: true,
+                            },
+                        )?;
+                        ids.push(id);
+                    }
+                    d.db = Catalog::open(&root)?;
+                    if d.db.entries()?.len() != 2 {
+                        return Err("Persistence failed".into());
+                    }
+                    for i in [0, 1, 0] {
+                        d.run(&app, Action::Open { id: ids[i] })?;
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                        if !window(&app, ids[i].0)
+                            .ok_or("Missing profile")?
+                            .is_visible()?
+                            || window(&app, ids[1 - i].0)
+                                .ok_or("Missing profile")?
+                                .is_visible()?
+                        {
+                            return Err("Visibility mismatch".into());
+                        }
+                    }
+                    d.run(&app, Action::Hide)?;
+                    for id in ids {
+                        d.run(&app, Action::Remove { id })?;
+                    }
+                    let pending = d
+                        .run(
+                            &app,
+                            Action::Add {
+                                provider: "gemini".into(),
+                            },
+                        )?
+                        .pending
+                        .unwrap();
+                    let id = UuidString(Uuid::parse_str(&pending)?);
+                    d.run(&app, Action::Resume { id })?;
+                    d.run(&app, Action::Cancel { id })?;
+                    if d.db.account_count()? != 0 {
+                        return Err("Cancellation failed".into());
+                    }
+                    drop(d);
+                    for _ in 0..20 {
+                        if std::fs::remove_dir_all(&root).is_ok() {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(250));
+                    }
+                    Ok(())
+                };
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(check))
+                    .map_err(|_| "Window test panicked".to_string())
+                    .and_then(|r| r.map_err(|e| e.to_string()));
+                let _ = tx.send(result);
+                app.exit(0);
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .unwrap();
+    app.run_return(|_, _| {});
+    rx.recv().unwrap().unwrap();
+}

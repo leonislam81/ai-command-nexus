@@ -102,7 +102,74 @@ const assert = require("node:assert/strict");
       invoke: async (cmd, { action: a }) => {
         if (cmd !== "profile_action") throw Error("Unexpected IPC");
         window.calls.push(a);
+        if (a.type === "apps") {
+          window.library ??= {
+            items: [
+              { id: "gemini", name: "Gemini", available: true },
+              { id: "muse", name: "Muse", available: true },
+              { id: "vscode", name: "Visual Studio Code", available: true },
+            ],
+            docked: [],
+          };
+          const lib = window.library;
+          if (a.op === "add")
+            lib.items.push({
+              id: "local",
+              name: "LocalApp",
+              available: true,
+              custom: true,
+            });
+          if (a.op === "remove")
+            lib.items = lib.items.filter((x) => x.id !== a.ids[0]);
+          if (a.op === "dock")
+            lib.items.find((x) => x.id === a.ids[0]).running = true;
+          if (["dock", "split", "release"].includes(a.op)) lib.docked = a.ids;
+          return { apps: lib };
+        }
         let verdict = null;
+        if (a.type === "dock") {
+          const linked = a.id || (a.slot ? a.provider + "-" + a.slot : "dock1");
+          if (accounts.some((row) => row.id === linked))
+            return { accounts, linked, slots: ["Default", "Profile 25"] };
+          if (!a.id)
+            accounts.push({
+              id: linked,
+              chrome: true,
+              providerId: a.provider,
+              tag: "#10",
+              alias: "Chrome profile",
+            });
+          return {
+            accounts,
+            linked,
+            slots: ["Default", "Profile 25"],
+            labels: { Default: "Personal", "Profile 25": "work@example.test" },
+          };
+        }
+        if (a.type === "oauth") {
+          if (window.calls.filter((c) => c.type === "oauth").length === 1)
+            throw "Grant rejected";
+          const linked = "id" + ++n;
+          accounts.push({
+            id: linked,
+            alias: "Shared",
+            providerId: "openai",
+            oauth: true,
+            canChat: !a.identity_only,
+            star: true,
+            folder: 0,
+            tag: "#0" + n,
+          });
+          return {
+            accounts,
+            linked,
+            slots: ["Default", "Profile 25"],
+            labels: { Default: "Personal", "Profile 25": "work@example.test" },
+          };
+        }
+        if (a.type === "chat") {
+          return { answer: "reply-" + a.id };
+        }
         if (a.type === "add") {
           pending = "id" + ++n;
           providerId = a.provider;
@@ -127,37 +194,69 @@ const assert = require("node:assert/strict");
           accounts = accounts.map((x) => (x.id === a.id ? { ...x, ...a } : x));
         if (a.type === "remove")
           accounts = accounts.filter((x) => x.id !== a.id);
-        return { accounts, pending, verdict, cleanup: 0 };
+        return {
+          accounts,
+          pending,
+          verdict,
+          cleanup: 0,
+          slots: ["Default", "Profile 25"],
+          labels: { Default: "Personal", "Profile 25": "work@example.test" },
+        };
       },
     };
   });
   await p.reload();
   await btn("Add account");
   assert.equal(await p.getByText("Use Chrome").count(), 0);
+  assert.equal(
+    await p.locator('dialog option[value="Profile 25"]').textContent(),
+    "work@example.test · Profile 25",
+  );
+  await p.locator("dialog select").selectOption("isolated");
   await click("Claude");
   await btn("Cancel");
-  for (let n = 0; n < 2; n++) {
+  for (let i = 2; i <= 3; i++) {
     await btn("Add account");
-    await click("ChatGPT");
-    await p.fill(".rail input", "Shared");
-    if (!n) {
-      await p.evaluate(() => (window.verdict = "expired"));
-      await btn("Save account");
-      await has("Sign in to continue");
-      await p.evaluate(() => (window.verdict = "verified"));
+    await click("Advanced · OpenAI authorization");
+    await click("Sign in with ChatGPT");
+    if (i === 2) {
+      await has("Retry");
+      assert.deepEqual(
+        await p.evaluate(() =>
+          window.calls.filter((c) => c.type === "oauth").map((c) => c.retry),
+        ),
+        [false],
+      );
+      await btn("Retry");
+      await p.waitForFunction(
+        () => window.calls.filter((c) => c.type === "oauth").length === 2,
+      );
+      assert.deepEqual(
+        await p.evaluate(() =>
+          window.calls.filter((c) => c.type === "oauth").map((c) => c.retry),
+        ),
+        [false, true],
+      );
     }
-    await btn("Save account");
-    await has("Verified");
+    await p.fill(".nativechat:visible textarea", "hello" + i);
+    await btn("Send");
+    await has("reply-id" + i);
   }
-  const first = p.locator(".railitems button").filter({ hasText: "#02" });
-  await p.evaluate(() => (window.verdict = "mismatch"));
-  await first.click();
-  await has("Wrong account. Switch blocked.");
-  assert.match(await p.locator(".railrow.on").innerText(), /#03/);
-  await p.evaluate(() => (window.verdict = "verified"));
-  await first.click();
-  assert.match(await p.locator(".railrow.on").innerText(), /#02/);
-  await btn("Reload site");
+  assert.deepEqual(
+    await p.evaluate(() =>
+      window.calls.filter((a) => a.type === "chat").map((a) => a.messages),
+    ),
+    [
+      [{ role: "user", content: "hello2" }],
+      [{ role: "user", content: "hello3" }],
+    ],
+  );
+  await p.locator(".railitems button").filter({ hasText: "#02" }).click();
+  await has("reply-id2");
+  assert.equal(
+    await p.locator(".nativechat:visible").getByText("reply-id3").count(),
+    0,
+  );
   await btn("Dashboard");
   await btn("Edit #02");
   await p.fill("dialog input[aria-label=Name]", "Work");
@@ -170,12 +269,118 @@ const assert = require("node:assert/strict");
   assert(
     !(await p.evaluate(() =>
       window.calls.some((a) =>
-        ["oauth", "profiles", "chrome", "savechrome"].includes(a.type),
+        ["profiles", "chrome", "savechrome"].includes(a.type),
       ),
     )),
   );
+  await btn("Add account");
+  await click("Advanced · OpenAI authorization");
+  await btn("Verify identity only · No chat");
+  await has("Identity verified");
+  assert.equal(await p.locator(".nativechat:visible textarea").count(), 0);
+  await p.locator(".railitems button").filter({ hasText: "#03" }).click();
+  await has("reply-id3");
+  assert.equal(
+    await p.evaluate(
+      () => window.calls.filter((c) => c.type === "chat").length,
+    ),
+    2,
+  );
   assert.deepEqual(errors, []);
-  console.log("Embedded UI tests passed (test IPC adapter)");
+  await btn("Add account");
+  await p.locator("dialog select").selectOption({ value: "" });
+  await btn("Use ChatGPT here");
+  await has("Live Chrome profile · Site controls sign-in");
+  await btn("Dashboard");
+  await p.locator(".railitems button").filter({ hasText: "#10" }).click();
+  await has("Live Chrome profile · Site controls sign-in");
+  assert.deepEqual(
+    await p.evaluate(() => window.calls.filter((c) => c.type === "dock")),
+    [
+      { type: "dock", provider: "openai", slot: "Default" },
+      { type: "dock", id: "openai-Default" },
+    ],
+  );
+  const services = [
+    "Use ChatGPT here",
+    "Gemini",
+    "Claude",
+    "Perplexity",
+    "DeepSeek",
+    "Grok",
+    "Muse",
+    "Manus",
+    "Copilot",
+    "Qwen",
+    "Mistral",
+    "Kimi",
+  ];
+  for (const profile of ["Default", "Profile 25"]) {
+    for (const service of services) {
+      await btn("Add account");
+      await p.locator("dialog select").selectOption(profile);
+      await btn(service);
+      await has("Live Chrome profile · Site controls sign-in");
+    }
+  }
+  const requests = await p.evaluate(() =>
+    window.calls.filter((c) => c.type === "dock" && c.slot),
+  );
+  assert.equal(
+    new Set(requests.map((c) => c.provider + ":" + c.slot)).size,
+    24,
+  );
+  assert.deepEqual(errors, []);
+  const rail = p.locator(".railitems");
+  assert.equal(await rail.locator(".service-head").count(), 12);
+  const gem = rail.locator(".service-group").filter({ hasText: "Gemini" });
+  assert.equal(await gem.locator(".group-count").innerText(), "2");
+  const toggle = gem.locator(".service-toggle");
+  if ((await toggle.getAttribute("aria-expanded")) === "true")
+    await toggle.click();
+  assert.equal(await gem.locator(".railrow").count(), 0);
+  await p.fill(".rail input[type=search]", "gemini");
+  assert.equal(await rail.locator(".service-head").count(), 1);
+  assert.equal(await gem.locator(".railrow").count(), 2);
+  await p.fill(".rail input[type=search]", "");
+  assert.equal(await gem.locator(".railrow").count(), 0);
+  await toggle.click();
+  await gem.getByRole("button", { name: "Add Gemini account" }).click();
+  await has("Add Gemini account");
+  await btn("Open Gemini");
+  assert.equal(await p.evaluate(() => window.calls.at(-1).provider), "gemini");
+  assert.deepEqual(errors, []);
+  await btn("Desktop Apps");
+  const card = (name) => p.locator(".app-card").filter({ hasText: name });
+  await card("Muse").getByRole("button", { name: "Open" }).click();
+  await btn("Restore windows");
+  await card("Gemini").getByRole("button", { name: "Open" }).click();
+  await btn("Restore windows");
+  await card("Gemini").getByRole("button", { name: "Switch" }).click();
+  await btn("Restore windows");
+  await btn("Split screen");
+  for (const app of ["Gemini", "Visual Studio Code"])
+    await card(app).getByRole("button", { name: "Select" }).click();
+  await btn("Arrange · 2/2");
+  await btn("Restore windows");
+  await btn("Add app");
+  await btn("Remove LocalApp");
+  await btn("Remove shortcut");
+  await p
+    .locator(".app-card")
+    .filter({ hasText: "LocalApp" })
+    .waitFor({ state: "detached" });
+  assert.deepEqual(
+    await p.evaluate(() => window.calls.find((c) => c.op === "split").ids),
+    ["gemini", "vscode"],
+  );
+  await btn("Dashboard");
+  await has("My accounts");
+  assert.deepEqual(errors, []);
+  console.log("Desktop Apps interaction tests passed");
+  console.log(
+    "Browser login and in-app chat UI tests passed (test IPC adapter)",
+  );
   await b.close();
   await server.close();
 })().catch((e) => {

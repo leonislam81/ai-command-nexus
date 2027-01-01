@@ -2,6 +2,12 @@
 
 #[cfg(windows)]
 mod desktop04;
+#[cfg(windows)]
+mod dock;
+#[cfg(windows)]
+mod native_apps;
+#[cfg(windows)]
+mod oauth;
 
 #[cfg(windows)]
 mod verify;

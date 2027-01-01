@@ -91,6 +91,7 @@ fn layout(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 fn hide_all(app: &AppHandle) -> Result<()> {
+    crate::dock::hide();
     for (k, w) in app.webviews() {
         if k.starts_with("profile-") && !k.ends_with("-signin") {
             w.hide()?;
@@ -101,6 +102,25 @@ fn hide_all(app: &AppHandle) -> Result<()> {
             w.hide()?;
         }
     }
+    Ok(())
+}
+pub(crate) fn chrome_path() -> Result<PathBuf> {
+    let exe = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(|v| PathBuf::from(v).join("Google/Chrome/Application/chrome.exe"))
+        .find(|p| p.is_file())
+        .ok_or("Chrome unavailable")?;
+    Ok(exe)
+}
+pub(crate) fn chrome(url: &str) -> Result<()> {
+    let child = std::process::Command::new(chrome_path()?)
+        .arg(url)
+        .spawn()?;
+    std::thread::spawn(move || {
+        let mut child = child;
+        let _ = child.wait();
+    });
     Ok(())
 }
 pub(crate) fn now() -> i64 {
@@ -123,6 +143,25 @@ struct Desktop {
 #[derive(serde::Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 enum Action {
+    Apps {
+        op: crate::native_apps::Op,
+        ids: Vec<String>,
+    },
+    Dock {
+        provider: Option<String>,
+        id: Option<UuidString>,
+        slot: Option<String>,
+    },
+    StopLogin,
+    OAuth {
+        retry: Option<bool>,
+        identity_only: Option<bool>,
+        id: Option<UuidString>,
+    },
+    Chat {
+        id: UuidString,
+        messages: Vec<crate::oauth::Message>,
+    },
     Reload {
         id: UuidString,
     },
@@ -170,6 +209,12 @@ impl TryFrom<String> for UuidString {
 }
 #[derive(serde::Serialize)]
 struct Reply {
+    apps: Option<crate::native_apps::Listing>,
+    #[serde(flatten)]
+    directory: crate::dock::Directory,
+    profile_keys: std::collections::HashMap<String, String>,
+    linked: Option<String>,
+    answer: Option<String>,
     accounts: Vec<Entry>,
     pending: Option<String>,
     cleanup: usize,
@@ -269,8 +314,30 @@ impl Desktop {
     }
     fn reply(&self, verdict: Option<Verdict>) -> Result<Reply> {
         let mut accounts = self.db.entries()?;
-        accounts.retain(|a| !a.chrome && !a.oauth && hosts(&a.provider_id).is_ok());
+        accounts.retain(|a| {
+            (!a.chrome
+                || self
+                    .db
+                    .chrome_slot(Uuid::parse_str(&a.id).unwrap_or_default())
+                    .ok()
+                    .flatten()
+                    .is_some_and(|v| v.starts_with("dock:")))
+                && hosts(&a.provider_id).is_ok()
+        });
+        let profile_keys = accounts
+            .iter()
+            .filter(|a| a.chrome)
+            .filter_map(|a| {
+                let key = self.db.chrome_slot(Uuid::parse_str(&a.id).ok()?).ok()??;
+                Some((a.id.clone(), key.rsplit(':').next()?.to_owned()))
+            })
+            .collect();
         Ok(Reply {
+            apps: None,
+            directory: crate::dock::directory(),
+            profile_keys,
+            linked: None,
+            answer: None,
             accounts,
             pending: self.pending.map(|id| id.to_string()),
             cleanup: self.db.sweep(&self.root).unwrap_or(1),
@@ -308,7 +375,7 @@ impl Desktop {
             Action::Reload { id } => {
                 window(app, id.0).ok_or("Missing profile")?.reload()?;
             }
-            Action::Add { provider } if self.pending.is_none() => {
+            Action::Add { provider } if provider != "openai" && self.pending.is_none() => {
                 hosts(&provider)?;
                 let p = self.db.stage(&provider, now())?;
                 let id = p.account_id();
@@ -368,6 +435,11 @@ impl Desktop {
                 star,
             } => self.db.update(id.0, &alias, folder, star, None)?,
             Action::Remove { id } => {
+                if let Some(slot) = self.db.chrome_slot(id.0)? {
+                    if let Some(key) = slot.strip_prefix("dock:") {
+                        crate::dock::detach(key)
+                    }
+                }
                 self.db.require(id.0, false)?;
                 self.dispose(app, id.0)?;
             }
@@ -389,6 +461,254 @@ async fn profile_action(
     {
         return Err("Access denied".into());
     }
+    if let Action::Apps { op, ids } = action {
+        let root = state.try_lock().map_err(|_| "Busy")?.root.clone();
+        let apps = crate::native_apps::handle(&app, root, op, ids).await?;
+        return Ok(Reply {
+            apps: Some(apps),
+            directory: Default::default(),
+            profile_keys: Default::default(),
+            linked: None,
+            answer: None,
+            accounts: vec![],
+            pending: None,
+            cleanup: 0,
+            verdict: None,
+        });
+    }
+    if !matches!(
+        &action,
+        Action::Check { .. } | Action::Chat { .. } | Action::List
+    ) {
+        crate::native_apps::release(&app);
+    }
+    static CONNECTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static ABORT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if matches!(action, Action::StopLogin) {
+        ABORT.store(true, std::sync::atomic::Ordering::SeqCst);
+        return state
+            .try_lock()
+            .map_err(|_| "Busy")?
+            .reply(None)
+            .map_err(|_| "Busy".into());
+    }
+    if let Action::OAuth {
+        id,
+        retry,
+        identity_only,
+    } = action
+    {
+        static LAST: Mutex<Option<(Option<Uuid>, String)>> = Mutex::new(None);
+        use std::sync::atomic::Ordering;
+        if CONNECTING.swap(true, Ordering::SeqCst) {
+            return Err("Busy".into());
+        }
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                CONNECTING.store(false, Ordering::SeqCst);
+            }
+        }
+        let _reset = Reset;
+        ABORT.store(false, Ordering::SeqCst);
+        let expected = id.map(|x| x.0);
+        let (root, prior) = {
+            let d = state.try_lock().map_err(|_| "Busy")?;
+            if d.pending.is_some() {
+                return Err("Finish pending profile".into());
+            }
+            let client = match expected {
+                Some(key) => Some(
+                    d.db.registration(key)
+                        .map_err(|_| "Unavailable")?
+                        .ok_or("Missing registration")?,
+                ),
+                None => None,
+            };
+            (d.root.clone(), client)
+        };
+        let last = LAST.lock().map_err(|_| "Busy")?.take();
+        let prior = if retry == Some(true) {
+            Some(
+                last.filter(|(key, _)| *key == expected)
+                    .ok_or("Retry unavailable")?
+                    .1,
+            )
+        } else {
+            prior
+        };
+        let mut rejected = None;
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(600),
+            crate::oauth::authorize(
+                &root,
+                prior.as_deref(),
+                &mut rejected,
+                identity_only.unwrap_or(false),
+                &ABORT,
+            ),
+        )
+        .await;
+        {
+            let manager = webview.window();
+            let _ = manager.unminimize();
+            let _ = manager.set_focus();
+        }
+        if let Some(client) = rejected {
+            *LAST.lock().map_err(|_| "Busy")? = Some((expected, client));
+        }
+        if ABORT.load(Ordering::SeqCst) {
+            return Err("Cancelled".into());
+        }
+        let (subject, client, exp, secret) = result.map_err(|_| "Timeout")?.map_err(|e| match e
+            .to_string()
+            .as_str()
+        {
+            "Denied" => "Denied",
+            "Plan" => "Plan",
+            "Token network error" => "Token network error",
+            "Token response unreadable" => "Token response unreadable",
+            "Grant rejected" => "Grant rejected",
+            "Client rejected" => "Client rejected",
+            "Scope rejected" => "Scope rejected",
+            "Token exchange rejected" => "Token exchange rejected",
+            "Signing keys unavailable" => "Signing keys unavailable",
+            "Missing access" => "Missing access",
+            "Issuer mismatch" => "Issuer mismatch",
+            "Audience mismatch" => "Audience mismatch",
+            "Nonce mismatch" => "Nonce mismatch",
+            "Check Windows clock" => "Check Windows clock",
+            "No identity" => "No identity",
+            "Missing subject" => "Missing subject",
+            "Missing expiry" => "Missing expiry",
+            "Invalid token" => "Invalid token",
+            "Unexpected signing algorithm" => "Unexpected signing algorithm",
+            "Unknown signer" => "Unknown signer",
+            "Invalid signature" => "Invalid signature",
+            "Reconnect" => "Reconnect",
+            _ => "Identity not verified",
+        })?;
+        let mut d = state.try_lock().map_err(|_| "Busy")?;
+        let linked =
+            d.db.link_grant(secret, expected, &subject, &client, exp, now())
+                .map_err(|_| "Identity mismatch")?;
+        let mut reply = d
+            .reply(Some(Verdict::Verified))
+            .map_err(|_| "Catalog unavailable")?;
+        reply.linked = Some(linked.to_string());
+        return Ok(reply);
+    }
+    if CONNECTING.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err("Busy".into());
+    }
+
+    if let Action::Dock { id, slot, provider } = action {
+        static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _guard = SERIAL.try_lock().map_err(|_| "Busy")?;
+        let key = if let Some(id) = id {
+            state
+                .try_lock()
+                .map_err(|_| "Busy")?
+                .db
+                .chrome_slot(id.0)
+                .map_err(|_| "Unavailable")?
+                .and_then(|s| s.strip_prefix("dock:").map(str::to_owned))
+                .ok_or("Not docked")?
+        } else {
+            let profile = slot
+                .or_else(|| crate::dock::profiles().into_iter().next())
+                .ok_or("Chrome profile missing")?;
+            if !crate::dock::valid(&profile) {
+                return Err("Profile unavailable".into());
+            }
+            match provider.as_deref().unwrap_or("openai") {
+                "openai" => profile,
+                p => format!("{p}:{profile}"),
+            }
+        };
+        hide_all(&app).map_err(|_| "Busy")?;
+        let (provider, profile) = key.split_once(':').unwrap_or(("openai", &key));
+        let domain = hosts(provider).map_err(|_| "Unknown provider")?[0];
+        crate::dock::open(&app, &key, profile, domain)
+            .await
+            .map_err(|e| match e.to_string().as_str() {
+                "Profile unavailable" => "Profile unavailable",
+                "Dock failed" => "Dock failed",
+                "Chrome did not create a separate app window" => "Window unavailable",
+                _ => "Chrome unavailable",
+            })?;
+        let mut d = state.try_lock().map_err(|_| "Busy")?;
+        let linked =
+            d.db.save_chrome(
+                provider,
+                &format!("dock:{key}"),
+                &format!(
+                    "{} · {profile}",
+                    match provider {
+                        "openai" => "ChatGPT",
+                        "gemini" => "Gemini",
+                        "claude" => "Claude",
+                        "perplexity" => "Perplexity",
+                        "deepseek" => "DeepSeek",
+                        "grok" => "Grok",
+                        "muse" => "Muse",
+                        "manus" => "Manus",
+                        "copilot" => "Copilot",
+                        "qwen" => "Qwen",
+                        "mistral" => "Mistral",
+                        "kimi" => "Kimi",
+                        _ => "Chrome",
+                    }
+                ),
+                now(),
+            )
+            .map_err(|_| "Save failed")?;
+        let mut reply = d.reply(None).map_err(|_| "Busy")?;
+        reply.linked = Some(linked.to_string());
+        return Ok(reply);
+    }
+    if let Action::Chat { id, messages } = action {
+        static RENEW: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let guard = RENEW.lock().await;
+        let mut grant = state
+            .try_lock()
+            .map_err(|_| "Busy")?
+            .db
+            .grant(id.0)
+            .map_err(|_| "Reconnect")?;
+        if let Some(next) = crate::oauth::renew(&grant.0, &grant.1, &grant.2)
+            .await
+            .map_err(|e| match e.to_string().as_str() {
+                "Plan" => "Plan",
+                "Reconnect" => "Reconnect",
+                _ => "Temporary",
+            })?
+        {
+            state
+                .try_lock()
+                .map_err(|_| "Busy")?
+                .db
+                .rotate(id.0, &grant.2, &next)
+                .map_err(|_| "Session changed")?;
+            grant.2 = next;
+        }
+        drop(guard);
+        let answer = crate::oauth::chat(grant, messages).await.map_err(|e| {
+            match e.to_string().as_str() {
+                "Reconnect" => "Reconnect",
+                "Limit" => "Limit",
+                "Plan" => "Plan",
+                _ => "Chat failed",
+            }
+        })?;
+        let mut reply = state
+            .try_lock()
+            .map_err(|_| "Busy")?
+            .reply(None)
+            .map_err(|_| "Unavailable")?;
+        reply.answer = Some(answer);
+        return Ok(reply);
+    }
     state
         .try_lock()
         .map_err(|_| "Busy")?
@@ -397,6 +717,7 @@ async fn profile_action(
 }
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_window("workspace") {
                 let _ = w.unminimize();
@@ -426,12 +747,30 @@ pub fn run() {
                 .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
             w.add_child(manager, PhysicalPosition::new(0, 0), w.inner_size()?)?;
             let handle = app.handle().clone();
+            crate::native_apps::follow(handle.clone());
             w.on_window_event(move |e| {
                 if matches!(
                     e,
                     tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }
                 ) {
                     let _ = layout(&handle);
+                    let _ = crate::dock::layout(&handle);
+                }
+                if matches!(e, tauri::WindowEvent::Moved(_)) {
+                    let _ = crate::dock::layout(&handle);
+                }
+                if matches!(
+                    e,
+                    tauri::WindowEvent::Focused(true)
+                        | tauri::WindowEvent::Moved(_)
+                        | tauri::WindowEvent::Resized(_)
+                        | tauri::WindowEvent::ScaleFactorChanged { .. }
+                ) {
+                    let _ = crate::native_apps::layout(&handle);
+                }
+                if matches!(e, tauri::WindowEvent::CloseRequested { .. }) {
+                    crate::native_apps::release(&handle);
+                    crate::dock::shutdown()
                 }
                 if matches!(e, tauri::WindowEvent::Destroyed) {
                     handle.exit(0)
@@ -566,11 +905,19 @@ fn windows_profile_roundtrip() {
                     for id in ids {
                         d.run(&app, Action::Remove { id })?;
                     }
+                    assert!(d
+                        .run(
+                            &app,
+                            Action::Add {
+                                provider: "openai".into()
+                            }
+                        )
+                        .is_err());
                     let pending = d
                         .run(
                             &app,
                             Action::Add {
-                                provider: "openai".into(),
+                                provider: "gemini".into(),
                             },
                         )?
                         .pending
@@ -578,10 +925,7 @@ fn windows_profile_roundtrip() {
                     let id = UuidString(Uuid::parse_str(&pending)?);
                     d.run(&app, Action::Resume { id })?;
                     let response = d.run(&app, Action::Check { id })?;
-                    assert!(matches!(
-                        response.verdict,
-                        Some(Verdict::Expired | Verdict::Unknown)
-                    ));
+                    assert!(matches!(response.verdict, Some(Verdict::Manual)));
                     assert!(response.accounts.is_empty());
                     d.run(&app, Action::Cancel { id })?;
                     if d.db.account_count()? != 0 {

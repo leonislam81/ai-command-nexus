@@ -1,0 +1,139 @@
+.apps-page {
+  margin-left: 284px;
+  padding: 40px clamp(20px, 4vw, 72px);
+  max-width: 1440px;
+}
+.apps-page.tiled {
+  padding: 12px 20px;
+}
+.apps-top,
+.apps-info,
+.app-meta,
+.app-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.apps-top {
+  flex-wrap: wrap;
+}
+.apps-top h1 {
+  margin: 0 0 6px;
+  font-size: 28px;
+}
+.apps-top small,
+.apps-info,
+.apps-foot,
+.app-meta small {
+  color: var(--muted);
+}
+.apps-top > strong {
+  max-width: 55%;
+}
+.apps-info {
+  justify-content: space-between;
+  margin: 26px 0 17px;
+  min-height: 42px;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.apps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 16px;
+}
+.app-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 20px;
+}
+.app-card.chosen {
+  background: var(--sel);
+  border-color: var(--mint);
+}
+.app-meta {
+  gap: 14px;
+}
+.app-meta > div {
+  min-width: 0;
+  flex: 1;
+}
+.app-meta strong {
+  display: block;
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-meta small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+}
+.app-meta small.is-running {
+  color: var(--mint);
+}
+.app-meta .is-running:before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.app-mark,
+.app-card .mark {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  flex-shrink: 0;
+}
+.app-mark {
+  background: var(--up);
+  color: var(--mint);
+}
+.app-mark svg {
+  width: 26px;
+  height: 26px;
+}
+.app-mark.antigravity {
+  background: linear-gradient(130deg, #726bff, #be5094);
+  color: white;
+}
+.app-mark.vscode {
+  background: #075cac;
+  color: #fff;
+}
+.app-actions {
+  margin-top: 23px;
+}
+.app-actions button {
+  flex: 1;
+  font-size: 13px;
+  min-height: 37px;
+}
+.app-open {
+  background: var(--sel);
+  color: var(--mint);
+}
+.app-open:hover {
+  background: var(--mint);
+  color: var(--bg);
+}
+.apps-foot {
+  font-size: 13px;
+  line-height: 1.6;
+  margin-top: 26px;
+  max-width: 680px;
+}
+@media (max-width: 920px) {
+  .apps-page:not(.tiled) .apps-top > div {
+    flex-basis: 100%;
+  }
+  .apps-page.tiled .apps-top > strong {
+    max-width: 35%;
+  }
+}

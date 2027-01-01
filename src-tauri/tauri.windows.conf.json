@@ -1,7 +1,7 @@
 {
-  "productName": "Orvian 2 Preview",
+  "productName": "Orvian",
   "identifier": "com.orvian.desktop.preview",
-  "version": "2.0.0-alpha.1",
+  "version": "2.0.0",
   "build": {
     "beforeDevCommand": "npm run dev:v2",
     "beforeBuildCommand": "npm run build:v2"

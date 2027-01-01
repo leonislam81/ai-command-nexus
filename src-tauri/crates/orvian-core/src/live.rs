@@ -10,6 +10,7 @@ pub struct Entry {
     pub used: i64,
     pub tag: String,
     pub oauth: bool,
+    pub can_chat: bool,
     pub expires: i64,
     pub chrome: bool,
 }
@@ -37,6 +38,7 @@ PRAGMA user_version=3;")?;
         if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))? == 6 {
             tx.execute_batch("CREATE TABLE chrome_links(account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,provider TEXT NOT NULL,slot TEXT NOT NULL,UNIQUE(provider,slot)) STRICT;PRAGMA user_version=7;")?;
         }
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS grants(account_id TEXT PRIMARY KEY NOT NULL REFERENCES oidc(account_id) ON DELETE CASCADE, secret BLOB NOT NULL) STRICT;")?;
         tx.commit()?;
         Ok(self)
     }
@@ -75,6 +77,30 @@ PRAGMA user_version=3;")?;
         expires: i64,
         now: i64,
     ) -> Result<Uuid> {
+        self.link_grant(None, expected, subject, client, expires, now)
+    }
+    pub fn rotate(&self, id: Uuid, previous: &[u8], next: &[u8]) -> Result<()> {
+        if self.0.execute(
+            "UPDATE grants SET secret=? WHERE account_id=? AND secret=?",
+            params![next, id.to_string(), previous],
+        )? != 1
+        {
+            return Err("Session changed".into());
+        }
+        Ok(())
+    }
+    pub fn grant(&self, id: Uuid) -> Result<(String, String, Vec<u8>)> {
+        Ok(self.0.query_row("SELECT subject,client,secret FROM oidc JOIN grants USING(account_id) WHERE account_id=?",[id.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?)
+    }
+    pub fn link_grant(
+        &mut self,
+        secret: Option<Vec<u8>>,
+        expected: Option<Uuid>,
+        subject: &str,
+        client: &str,
+        expires: i64,
+        now: i64,
+    ) -> Result<Uuid> {
         use rusqlite::OptionalExtension;
         let tx = self.0.transaction()?;
         let old: Option<String> = tx
@@ -87,7 +113,18 @@ PRAGMA user_version=3;")?;
         let id = match (expected, old) {
             (Some(id), Some(old)) if old == id.to_string() => id,
             (Some(_), _) => return Err("Identity mismatch".into()),
-            (None, Some(old)) => Uuid::parse_str(&old)?,
+            (None, Some(old)) => {
+                if secret.is_none()
+                    && tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM grants WHERE account_id=?)",
+                        [&old],
+                        |r| r.get::<_, bool>(0),
+                    )?
+                {
+                    return Ok(Uuid::parse_str(&old)?);
+                }
+                Uuid::parse_str(&old)?
+            }
             (None, None) => {
                 let p = insert(&tx, "openai", "ChatGPT", now, None)?;
                 tx.execute(
@@ -102,6 +139,13 @@ PRAGMA user_version=3;")?;
             "UPDATE accounts SET used=? WHERE id=?",
             params![now, id.to_string()],
         )?;
+        tx.execute("DELETE FROM grants WHERE account_id=?", [id.to_string()])?;
+        if let Some(bytes) = secret {
+            tx.execute(
+                "INSERT INTO grants VALUES(?,?)",
+                params![id.to_string(), bytes],
+            )?;
+        }
         tx.commit()?;
         Ok(id)
     }
@@ -158,7 +202,7 @@ PRAGMA user_version=3;")?;
         Ok(id)
     }
     pub fn entries(&self) -> Result<Vec<Entry>> {
-        let mut stmt=self.0.prepare("SELECT a.id,a.provider_id,a.alias,a.folder,a.star,a.used,a.rowid,o.account_id IS NOT NULL,coalesce(o.expires,0),c.account_id IS NOT NULL FROM accounts a LEFT JOIN chrome_links c ON c.account_id=a.id LEFT JOIN oidc o ON a.id=o.account_id JOIN providers v ON a.provider_id=v.id JOIN profiles p ON p.account_id=a.id WHERE v.status='builtin' AND pending=0 ORDER BY used DESC,a.rowid DESC")?;
+        let mut stmt=self.0.prepare("SELECT a.id,a.provider_id,a.alias,a.folder,a.star,a.used,a.rowid,o.account_id IS NOT NULL,coalesce(o.expires,0),c.account_id IS NOT NULL, EXISTS(SELECT 1 FROM grants g WHERE g.account_id=a.id) FROM accounts a LEFT JOIN chrome_links c ON c.account_id=a.id LEFT JOIN oidc o ON a.id=o.account_id JOIN providers v ON a.provider_id=v.id JOIN profiles p ON p.account_id=a.id WHERE v.status='builtin' AND pending=0 ORDER BY used DESC,a.rowid DESC")?;
         let result = stmt
             .query_map([], |r| {
                 Ok(Entry {
@@ -169,6 +213,7 @@ PRAGMA user_version=3;")?;
                     star: r.get(4)?,
                     used: r.get(5)?,
                     oauth: r.get(7)?,
+                    can_chat: r.get(10)?,
                     expires: r.get(8)?,
                     chrome: r.get(9)?,
                     tag: format!("#{:02}", r.get::<_, i64>(6)?),
@@ -316,15 +361,26 @@ fn subject_cannot_be_replaced_or_attached_to_wrong_provider() -> Result<()> {
 #[test]
 fn identity_link_is_atomic() -> Result<()> {
     let mut c = Catalog::memory()?;
-    let a = c.link(None, "A", "client1", 300, 1)?;
-    let b = c.link(None, "B", "client1", 300, 2)?;
+    let a = c.link_grant(Some(vec![1]), None, "A", "client1", 300, 1)?;
+    let b = c.link_grant(Some(vec![2]), None, "B", "client1", 300, 2)?;
     assert_ne!(a, b);
     assert!(c.link(Some(a), "B", "client1", 300, 3).is_err());
-    assert_eq!(c.link(None, "A", "client3", 400, 4)?, a);
+    assert_eq!(c.grant(a)?.2, vec![1]);
+    assert!(c.rotate(a, &[2], &[4]).is_err());
+    c.rotate(a, &[1], &[4])?;
+    assert_eq!(c.grant(a)?.2, vec![4]);
+    assert_eq!(c.grant(b)?.2, vec![2]);
+    assert_eq!(
+        c.link_grant(Some(vec![3]), None, "A", "client3", 400, 4)?,
+        a
+    );
+    assert_eq!(c.grant(a)?.2, vec![3]);
     assert_eq!(c.entries()?.len(), 2);
     assert_eq!(c.registration(a)?.as_deref(), Some("client3"));
     c.retire(Some(a))?;
     assert!(c.registration(a)?.is_none());
+    assert!(c.grant(a).is_err());
+    assert_eq!(c.grant(b)?.2, vec![2]);
     Ok(())
 }
 

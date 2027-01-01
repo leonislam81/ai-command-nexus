@@ -9,7 +9,7 @@ const host = process.env.TAURI_DEV_HOST;
 function hotDistLoaderPlugin(): Plugin {
   return {
     name: "hq-hotdist-loader",
-    apply: "build",
+    apply: (_, env) => env.command === "build" && env.mode !== "v2",
     transformIndexHtml: {
       order: "post",
       handler(html) {
@@ -84,9 +84,21 @@ function hotDistLoaderPlugin(): Plugin {
   };
 }
 
+// Keep the legacy entry for v1 builds and other operating systems.
+function previewShell(): Plugin {
+  return {
+    name: "orvian-preview",
+    apply: (_, env) => env.mode === "v2",
+    transformIndexHtml: {
+      order: "pre",
+      handler: () => '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Orvian 2 Preview</title></head><body><div id="root"></div><script type="module" src="/src/v2/app/main.tsx"></script></body></html>',
+    },
+  };
+}
+
 export default defineConfig({
   base: "./",
-  plugins: [hotDistLoaderPlugin()],
+  plugins: [previewShell(), hotDistLoaderPlugin()],
   clearScreen: false,
   server: {
     port: 1420,

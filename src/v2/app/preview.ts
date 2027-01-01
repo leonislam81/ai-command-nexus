@@ -32,7 +32,7 @@ export const platforms: Provider[] = [
 }));
 export const platform = (id: string) => platforms.find((p) => p.id === id)!;
 export type Profile = Account & {
-  oauth?: boolean;
+  chrome?:boolean;oauth?: boolean;
   expires?: number;
   folder: number;
   star: boolean;

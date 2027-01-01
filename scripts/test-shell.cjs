@@ -101,8 +101,30 @@ const assert = require("node:assert/strict");
       invoke: async (cmd, { action: a }) => {
         if (cmd !== "profile_action") throw Error("unexpected command");
         window.calls.push(a);
+        if (a.type === "profiles")
+          return {
+            accounts,
+            pending,
+            cleanup: 0,
+            registered: !!window.registered,
+            choices: [
+              { key: "Default", name: "One", recent: true },
+              { key: "Profile 2", name: "Two", recent: false },
+            ],
+          };
+        if (a.type === "savechrome")
+          accounts.push({
+            id: "browser",
+            alias: a.alias,
+            chrome: true,
+            tag: "#12",
+            star: true,
+            used: Date.now(),
+            folder: 0,
+            providerId: a.provider,
+          });
         if (a.type === "oauth") {
-        if(!window.registered)throw "Registration required";
+          if (!window.registered) throw "Registration required";
           const account = {
             id: "linked",
             alias: "ChatGPT",
@@ -150,23 +172,29 @@ const assert = require("node:assert/strict");
   await p.reload();
   await btn("Add account");
   await click("ChatGPT");
-  await has("OpenAI registration required. Choose Separate profile for direct site sign-in.");
-  await p.evaluate(()=>window.registered=true);
+  assert.equal(await p.getByText("Continue with ChatGPT").count(), 0);
+  await p.selectOption("dialog select", "Profile 2");
+  await btn("Open in Chrome");
+  assert.deepEqual(await p.evaluate(() => window.calls.at(-1)), {
+    type: "chrome",
+    provider: "openai",
+    slot: "Profile 2",
+  });
+  await btn("Save Chrome link");
+  await has("Chrome link");
+  await p.locator(".pinned").first().click();
+  await has("Opened in the saved Chrome profile.");
+  assert.deepEqual(await p.evaluate(() => window.calls.at(-1)), {
+    type: "open",
+    id: "browser",
+  });
+  await p.evaluate(() => (window.registered = true));
+  await btn("Add account");
   await click("ChatGPT");
+  await btn("Continue with ChatGPT");
   await has(
     "ChatGPT identity verified and saved. You can rename it from Details.",
   );
-  assert.deepEqual(await p.evaluate(() => window.calls.at(-1)), {
-    type: "oauth",
-    id: null,
-  });
-  await btn("Add account");
-  await click("Claude");
-  await has("Opened in Chrome. Sign-in stays in Chrome.");
-  assert.deepEqual(await p.evaluate(() => window.calls.at(-1)), {
-    type: "chrome",
-    provider: "claude",
-  });
   await btn("Add account");
   await btn("Separate profile");
   await click("ChatGPT");
@@ -192,7 +220,7 @@ const assert = require("node:assert/strict");
     await p.evaluate(() =>
       window.calls.filter((c) => c.type === "open").map((c) => c.id),
     ),
-    ["slot2", "slot2"],
+    ["browser", "slot2", "slot2"],
   );
   await btn("Dashboard");
   await p.evaluate(() => (window.verdict = "mismatch"));

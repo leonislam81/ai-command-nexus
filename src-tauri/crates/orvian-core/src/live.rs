@@ -11,6 +11,7 @@ pub struct Entry {
     pub tag: String,
     pub oauth: bool,
     pub expires: i64,
+    pub chrome: bool,
 }
 impl Catalog {
     pub(super) fn upgrade(mut self) -> Result<Self> {
@@ -32,6 +33,9 @@ PRAGMA user_version=3;")?;
         }
         if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))? == 5 {
             tx.execute_batch("ALTER TABLE oidc RENAME TO old_oidc;CREATE TABLE oidc(account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, subject TEXT UNIQUE NOT NULL, client TEXT NOT NULL, expires INTEGER NOT NULL) STRICT; INSERT INTO oidc SELECT * FROM old_oidc; DROP TABLE old_oidc; PRAGMA user_version=6;")?;
+        }
+        if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))? == 6 {
+            tx.execute_batch("CREATE TABLE chrome_links(account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,provider TEXT NOT NULL,slot TEXT NOT NULL,UNIQUE(provider,slot)) STRICT;PRAGMA user_version=7;")?;
         }
         tx.commit()?;
         Ok(self)
@@ -101,8 +105,60 @@ PRAGMA user_version=3;")?;
         tx.commit()?;
         Ok(id)
     }
+
+    pub fn chrome_slot(&self, id: Uuid) -> Result<Option<String>> {
+        use rusqlite::OptionalExtension;
+        Ok(self
+            .0
+            .query_row(
+                "SELECT slot FROM chrome_links WHERE account_id=?",
+                [id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+    pub fn save_chrome(
+        &mut self,
+        provider: &str,
+        slot: &str,
+        name: &str,
+        time: i64,
+    ) -> Result<Uuid> {
+        use rusqlite::OptionalExtension;
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 48 || name.chars().any(char::is_control) {
+            return Err("Invalid name".into());
+        }
+        let tx = self.0.transaction()?;
+        let old: Option<String> = tx
+            .query_row(
+                "SELECT account_id FROM chrome_links WHERE provider=? AND slot=?",
+                params![provider, slot],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(id) = old {
+            return Ok(Uuid::parse_str(&id)?);
+        }
+        tx.query_row(
+            "SELECT 1 FROM providers WHERE id=? AND status='builtin'",
+            [provider],
+            |_| Ok(()),
+        )?;
+        let id = insert(&tx, provider, name, time, None)?.account_id;
+        tx.execute(
+            "INSERT INTO chrome_links VALUES(?,?,?)",
+            params![id.to_string(), provider, slot],
+        )?;
+        tx.execute(
+            "UPDATE accounts SET star=1,used=? WHERE id=?",
+            params![time, id.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(id)
+    }
     pub fn entries(&self) -> Result<Vec<Entry>> {
-        let mut stmt=self.0.prepare("SELECT a.id,a.provider_id,a.alias,a.folder,a.star,a.used,a.rowid,o.account_id IS NOT NULL,coalesce(o.expires,0) FROM accounts a LEFT JOIN oidc o ON a.id=o.account_id JOIN providers v ON a.provider_id=v.id JOIN profiles p ON p.account_id=a.id WHERE v.status='builtin' AND pending=0 ORDER BY used DESC,a.rowid DESC")?;
+        let mut stmt=self.0.prepare("SELECT a.id,a.provider_id,a.alias,a.folder,a.star,a.used,a.rowid,o.account_id IS NOT NULL,coalesce(o.expires,0),c.account_id IS NOT NULL FROM accounts a LEFT JOIN chrome_links c ON c.account_id=a.id LEFT JOIN oidc o ON a.id=o.account_id JOIN providers v ON a.provider_id=v.id JOIN profiles p ON p.account_id=a.id WHERE v.status='builtin' AND pending=0 ORDER BY used DESC,a.rowid DESC")?;
         let result = stmt
             .query_map([], |r| {
                 Ok(Entry {
@@ -114,6 +170,7 @@ PRAGMA user_version=3;")?;
                     used: r.get(5)?,
                     oauth: r.get(7)?,
                     expires: r.get(8)?,
+                    chrome: r.get(9)?,
                     tag: format!("#{:02}", r.get::<_, i64>(6)?),
                 })
             })?
@@ -268,5 +325,25 @@ fn identity_link_is_atomic() -> Result<()> {
     assert_eq!(c.registration(a)?.as_deref(), Some("client3"));
     c.retire(Some(a))?;
     assert!(c.registration(a)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn chrome_links_persist_and_do_not_merge() -> Result<()> {
+    let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let mut db = Catalog::open(&root)?;
+    let a = db.save_chrome("openai", "Default", "Work", 1)?;
+    assert_eq!(db.save_chrome("openai", "Default", "Other", 2)?, a);
+    let b = db.save_chrome("openai", "Profile 1", "Work", 3)?;
+    assert_ne!(a, b);
+    drop(db);
+    let mut db = Catalog::open(&root)?;
+    assert_eq!(db.chrome_slot(b)?.as_deref(), Some("Profile 1"));
+    assert_eq!(db.entries()?.len(), 2);
+    db.retire(Some(a))?;
+    assert!(db.chrome_slot(a)?.is_none());
+    assert!(db.entries()?[0].chrome);
+    drop(db);
+    std::fs::remove_dir_all(root)?;
     Ok(())
 }

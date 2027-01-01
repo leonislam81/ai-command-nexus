@@ -68,14 +68,80 @@ fn local(url: &Url) -> bool {
             && url.host_str() == Some("localhost")
             && url.port() == Some(1420))
 }
+
+#[derive(serde::Serialize)]
+struct Choice {
+    key: String,
+    name: String,
+    recent: bool,
+}
+#[derive(serde::Deserialize)]
+struct ChromeMeta {
+    profile: ProfileIndex,
+}
+#[derive(serde::Deserialize)]
+struct ProfileIndex {
+    #[serde(default)]
+    last_used: String,
+    info_cache: std::collections::BTreeMap<String, ProfileName>,
+}
+#[derive(serde::Deserialize)]
+struct ProfileName {
+    #[serde(default)]
+    name: String,
+}
+fn valid_slot(key: &str) -> bool {
+    key == "Default"
+        || key
+            .strip_prefix("Profile ")
+            .is_some_and(|v| !v.is_empty() && v.len() <= 9 && v.bytes().all(|b| b.is_ascii_digit()))
+}
+fn choices() -> Result<Vec<Choice>> {
+    let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Chrome not found")?)
+        .join("Google/Chrome/User Data");
+    let data: ChromeMeta = serde_json::from_reader(std::io::BufReader::new(std::fs::File::open(
+        root.join("Local State"),
+    )?))?;
+    let mut out = vec![];
+    for (key, meta) in data.profile.info_cache {
+        if valid_slot(&key) && root.join(&key).join("Preferences").is_file() {
+            let name = if meta.name.trim().is_empty() {
+                key.clone()
+            } else {
+                meta.name
+            };
+            out.push(Choice {
+                recent: key == data.profile.last_used,
+                key,
+                name,
+            });
+        }
+    }
+    out.sort_by_key(|p| !p.recent);
+    Ok(out)
+}
+fn resolve(key: &str) -> Result<Choice> {
+    choices()?
+        .into_iter()
+        .find(|v| v.key == key)
+        .ok_or_else(|| "Profile unavailable".into())
+}
 pub(crate) fn chrome(url: &str) -> Result<()> {
+    launch_chrome(url, None)
+}
+fn launch_chrome(url: &str, slot: Option<&str>) -> Result<()> {
     let exe = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
         .into_iter()
         .filter_map(std::env::var_os)
         .map(|v| PathBuf::from(v).join("Google/Chrome/Application/chrome.exe"))
         .find(|p| p.is_file())
         .ok_or("Chrome unavailable")?;
-    let child = std::process::Command::new(exe).arg(url).spawn()?;
+    let mut command = std::process::Command::new(exe);
+    if let Some(key) = slot {
+        let profile = resolve(key)?;
+        command.arg(format!("--profile-directory={}", profile.key));
+    }
+    let child = command.arg(url).spawn()?;
     std::thread::spawn(move || {
         let mut child = child;
         let _ = child.wait();
@@ -105,8 +171,15 @@ enum Action {
     OAuth {
         id: Option<UuidString>,
     },
+    Profiles,
     Chrome {
         provider: String,
+        slot: String,
+    },
+    SaveChrome {
+        provider: String,
+        slot: String,
+        alias: String,
     },
     List,
     Check {
@@ -157,6 +230,8 @@ struct Reply {
     cleanup: usize,
     verdict: Option<Verdict>,
     linked: Option<String>,
+    choices: Vec<Choice>,
+    registered: bool,
 }
 impl Desktop {
     fn prepare(&self, app: &AppHandle, p: &Profile) -> Result<WebviewWindow> {
@@ -263,6 +338,8 @@ impl Desktop {
             cleanup: self.db.sweep(&self.root).unwrap_or(1),
             verdict,
             linked: None,
+            choices: vec![],
+            registered: crate::oauth::registration(&self.root).is_ok(),
         })
     }
     fn dispose(&mut self, app: &AppHandle, id: Uuid) -> Result<()> {
@@ -291,10 +368,25 @@ impl Desktop {
                 }
                 verdict = Some(v);
             }
-            Action::Chrome { provider } if self.pending.is_none() => {
-                // Only a known provider origin, in the existing browser context.
-                let host = hosts(&provider)?[0];
-                chrome(&format!("https://{host}/"))?;
+            Action::Profiles => {
+                let mut r = self.reply(None)?;
+                r.choices = choices()?;
+                return Ok(r);
+            }
+            Action::Chrome { provider, slot } if self.pending.is_none() => {
+                launch_chrome(&format!("https://{}/", hosts(&provider)?[0]), Some(&slot))?;
+            }
+            Action::SaveChrome {
+                provider,
+                slot,
+                alias,
+            } if self.pending.is_none() => {
+                hosts(&provider)?;
+                resolve(&slot)?;
+                let id = self.db.save_chrome(&provider, &slot, &alias, now())?;
+                let mut r = self.reply(None)?;
+                r.linked = Some(id.to_string());
+                return Ok(r);
             }
             Action::List => {}
             Action::Hide => {
@@ -339,6 +431,15 @@ impl Desktop {
                 self.pending = None;
             }
             Action::Open { id } if self.pending.is_none() => {
+                if let Some(slot) = self.db.chrome_slot(id.0)? {
+                    let p = self.db.require(id.0, false)?;
+                    launch_chrome(
+                        &format!("https://{}/", hosts(p.provider_id())?[0]),
+                        Some(&slot),
+                    )?;
+                    self.db.touch(id.0, now())?;
+                    return self.reply(Some(Verdict::Manual));
+                }
                 if self.db.registration(id.0)?.is_some() {
                     return Err("OAuth only".into());
                 }
@@ -501,6 +602,9 @@ fn exact_origins_only() {
     }
     assert!(allowed(&Url::parse("https://chatgpt.com/").unwrap(), d));
     assert!(hosts("../").is_err());
+    assert!(!valid_slot("Profile 1/../Default"));
+    assert!(!valid_slot("--incognito"));
+    assert!(valid_slot("Profile 15"));
     assert!(login_target(
         &Url::parse("https://accounts.google.com/").unwrap(),
         d

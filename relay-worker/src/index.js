@@ -9,6 +9,9 @@ const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 const BASE_HEADERS = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
   "Content-Type": "application/json; charset=utf-8",
 };
 
@@ -52,7 +55,7 @@ export class RelayDropDO {
 
   async verifyCloudToken(request, storedMeta, allowUnbound) {
     const token = (request.headers.get("x-sync-token") || "").trim();
-    if (token.length < 8 || token.length > 256) {
+    if (token.length < 16 || token.length > 256) {
       return { ok: false };
     }
     const gotHash = await sha256Hex(token);
@@ -64,8 +67,9 @@ export class RelayDropDO {
       }
       return { ok: true, tokenHash: gotHash };
     }
+    const allowOpen = String(this.env?.ALLOW_OPEN_SLOTS || "").trim().toLowerCase() === "true";
     if (!storedMeta) {
-      return allowUnbound ? { ok: true, tokenHash: gotHash } : { ok: false, notFound: true };
+      return allowUnbound && allowOpen ? { ok: true, tokenHash: gotHash } : { ok: false, notFound: true };
     }
     if (!timingSafeEqualHex(gotHash, storedMeta.tokenHash)) {
       return { ok: false };
@@ -78,16 +82,12 @@ export class RelayDropDO {
     const meta = await this.state.storage.get("cloud:meta");
 
     if (method === "HEAD") {
-      if (!meta) {
-        const envCheck = await this.verifyCloudToken(request, null, true);
-        if (!envCheck.ok && typeof this.env?.CLOUD_SYNC_TOKEN === "string" && this.env.CLOUD_SYNC_TOKEN.trim()) {
-          return new Response(null, { status: 403, headers: BASE_HEADERS });
-        }
-        return new Response(null, { status: 404, headers: BASE_HEADERS });
-      }
       const auth = await this.verifyCloudToken(request, meta, false);
       if (!auth.ok) {
         return new Response(null, { status: 403, headers: BASE_HEADERS });
+      }
+      if (!meta) {
+        return new Response(null, { status: 404, headers: BASE_HEADERS });
       }
       return new Response(null, { status: 200, headers: BASE_HEADERS });
     }
@@ -291,8 +291,7 @@ export default {
         typeof data.id !== "string" ||
         !HEX_ID_RE.test(data.id) ||
         typeof data.nonce !== "string" ||
-        data.nonce.length === 0 ||
-        data.nonce.length > 64 ||
+        !/^[A-Za-z0-9+/=_-]{12,64}$/.test(data.nonce) ||
         typeof data.ciphertext !== "string" ||
         data.ciphertext.length === 0 ||
         data.ciphertext.length > MAX_BODY_BYTES ||
@@ -334,7 +333,7 @@ export default {
         return jsonResp(400, { error: "invalid_slot" });
       }
       const token = (request.headers.get("x-sync-token") || "").trim();
-      if (token.length < 8 || token.length > 256) {
+      if (token.length < 16 || token.length > 256) {
         return jsonResp(403, { error: "forbidden" });
       }
       const stub = env.RELAY_DROPS.get(env.RELAY_DROPS.idFromName(`cloud:${slot}`));

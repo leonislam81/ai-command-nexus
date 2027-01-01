@@ -1,9 +1,9 @@
 [package]
-name = "headquarter-sync-server"
+name = "ai-command-nexus-sync-server"
 version = "0.6.1"
 edition = "2021"
 rust-version = "1.89"
-description = "Self-hosted zero-knowledge sync server for Headquarter (Multi-Agent Account Manager)"
+description = "Self-hosted zero-knowledge sync server for AI Command Nexus (Multi-AI Account & Orchestration Workspace)"
 
 [dependencies]
 axum = { version = "0.7", features = ["ws"] }

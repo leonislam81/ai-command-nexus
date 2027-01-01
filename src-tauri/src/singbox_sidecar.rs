@@ -1531,7 +1531,7 @@ pub async fn fetch_subscription_nodes(source: &str) -> Result<Vec<SubscriptionNo
       for ua in fallback_uas {
         if let Ok(Ok(nodes)) = tokio::time::timeout(
           Duration::from_secs(5),
-          race_subscription_fetch(trimmed, true, ua),
+          race_subscription_fetch(trimmed, false, ua),
         )
         .await
         {

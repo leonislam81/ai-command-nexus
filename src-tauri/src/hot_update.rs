@@ -1,7 +1,7 @@
 //! Frontend hot-update (adapted from upstream c34fa71, solo-use).
 //!
 //! Source of truth is ONLY this project's own GitHub repo
-//! (itsmebillah/headquarter releases). The bundle manifest lives in the
+//! (leonislam81/ai-command-nexus releases). The bundle manifest lives in the
 //! `frontendHot` section of the release `latest.json`; every file must carry
 //! a download URL inside that repo's releases AND a valid SHA-256, and the
 //! downloaded bytes must match that hash or the whole update is rejected.
@@ -25,9 +25,9 @@ use url::Url;
 const HOT_MANIFEST_URL: &str =
     match option_env!("APP_FRONTEND_HOT_MANIFEST_URL") {
         Some(v) => v,
-        None => "https://github.com/itsmebillah/headquarter/releases/download/headquarter-hot-update/latest.json",
+        None => "https://github.com/leonislam81/ai-command-nexus/releases/download/ai-command-nexus-hot-update/latest.json",
     };
-const UPDATE_REPO_RELEASE_DOWNLOAD_PREFIX: &str = "/itsmebillah/headquarter/releases/download/";
+const UPDATE_REPO_RELEASE_DOWNLOAD_PREFIX: &str = "/leonislam81/ai-command-nexus/releases/download/";
 const MAX_PENDING_BOOTS: u32 = 2;
 const MAX_BLOB_BYTES: usize = 16 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
@@ -41,7 +41,7 @@ pub struct FrontendBundleFile {
     pub sha256: String,
     #[serde(default)]
     pub size: u64,
-    /// Mandatory download URL inside itsmebillah/headquarter releases.
+    /// Mandatory download URL inside leonislam81/ai-command-nexus releases.
     pub url: String,
 }
 
@@ -127,7 +127,7 @@ fn validate_hot_download_url(raw: &str) -> Result<(), String> {
     let file_ok = segments.next().is_some_and(|s| !s.is_empty() && s != "..");
     if parsed.scheme() != "https" || !host_ok || !tag_ok || !file_ok {
         return Err(
-            "Hot update rejected: files must come from itsmebillah/headquarter releases."
+            "Hot update rejected: files must come from leonislam81/ai-command-nexus releases."
                 .to_string(),
         );
     }
@@ -759,7 +759,7 @@ mod tests {
             path: "assets/index.js".to_string(),
             sha256: "a".repeat(64),
             size: 10,
-            url: "https://github.com/itsmebillah/headquarter/releases/download/v1/index.js"
+            url: "https://github.com/leonislam81/ai-command-nexus/releases/download/v1/index.js"
                 .to_string(),
         }
     }
@@ -783,8 +783,8 @@ mod tests {
     fn foreign_download_url_is_rejected() {
         for url in [
             "https://github.com/other/headquarter/releases/download/v1/index.js",
-            "https://example.com/itsmebillah/headquarter/releases/download/v1/index.js",
-            "http://github.com/itsmebillah/headquarter/releases/download/v1/index.js",
+            "https://example.com/leonislam81/ai-command-nexus/releases/download/v1/index.js",
+            "http://github.com/leonislam81/ai-command-nexus/releases/download/v1/index.js",
         ] {
             let mut f = good_file();
             f.url = url.to_string();

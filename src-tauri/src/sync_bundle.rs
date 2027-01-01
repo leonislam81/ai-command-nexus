@@ -30,14 +30,14 @@ use url::Url;
 pub const SYNC_BUNDLE_MAGIC: &str = "MAAM_SYNC";
 pub const SYNC_BUNDLE_VERSION: u32 = 1;
 pub const SYNC_BUNDLE_GZIP_VERSION: u32 = 2;
-pub const PBKDF2_ITERATIONS: u32 = 120_000;
+pub const PBKDF2_ITERATIONS: u32 = 600_000;
 pub const MAX_SYNC_BODY_BYTES: usize = 128 * 1024 * 1024;
 const SYNC_BUNDLE_GZIP_THRESHOLD_BYTES: usize = 8 * 1024 * 1024;
 const MAX_SYNC_DECOMPRESSED_BYTES: usize = 256 * 1024 * 1024;
 pub const MAX_RELAY_BODY_BYTES: usize = 2 * 1024 * 1024;
 pub const OFFICIAL_RELAY_URL: &str = match option_env!("APP_RELAY_URL") {
   Some(v) => v,
-  None => "wss://headquarter-sync-relay.itsmbillah.workers.dev",
+  None => "",
 };
 type _HmacCheck = Hmac<Sha256>;
 

@@ -415,22 +415,22 @@ test("login reuses requested deviceId and cleans offline duplicate same-platform
 test("change password, E2EE reset, and email reset gating", async () => {
   const { req } = createMockHarness({ ALLOW_REGISTER: "first_only" });
   const reg = await (await req("POST", "/v1/auth/register", {
-    json: { username: "owner@example.com", password: "secret-1", deviceName: "PC", platform: "windows" },
+    json: { username: "owner@example.com", password: "strong-secret-1", deviceName: "PC", platform: "windows" },
   })).json();
   assert.ok(reg.accessToken);
   const second = await (await req("POST", "/v1/auth/login", {
-    json: { username: "owner@example.com", password: "secret-1", deviceName: "Phone", platform: "android" },
+    json: { username: "owner@example.com", password: "strong-secret-1", deviceName: "Phone", platform: "android" },
   })).json();
 
   // Wrong current password rejected
   const bad = await req("POST", "/v1/auth/change-password", {
-    token: reg.accessToken, json: { oldPassword: "wrong-pass", newPassword: "secret-2" },
+    token: reg.accessToken, json: { oldPassword: "wrong-pass", newPassword: "strong-secret-2" },
   });
   assert.equal(bad.status, 401);
 
   // Correct change revokes other devices, keeps current
   const ok = await req("POST", "/v1/auth/change-password", {
-    token: reg.accessToken, json: { oldPassword: "secret-1", newPassword: "secret-2" },
+    token: reg.accessToken, json: { oldPassword: "strong-secret-1", newPassword: "strong-secret-2" },
   });
   assert.equal(ok.status, 200);
   const devsAfter = await (await req("GET", "/v1/auth/devices", { token: reg.accessToken })).json();
@@ -438,7 +438,7 @@ test("change password, E2EE reset, and email reset gating", async () => {
   const revoked = await req("GET", "/v1/auth/devices", { token: second.accessToken });
   assert.equal(revoked.status, 401);
   const oldLogin = await req("POST", "/v1/auth/login", {
-    json: { username: "owner@example.com", password: "secret-1" },
+    json: { username: "owner@example.com", password: "strong-secret-1" },
   });
   assert.equal(oldLogin.status, 401);
 
@@ -462,7 +462,7 @@ test("change password, E2EE reset, and email reset gating", async () => {
 test("parallel wrong logins cannot pass the rate limit", async () => {
   const { req } = createMockHarness({ ALLOW_REGISTER: "first_only" });
   await req("POST", "/v1/auth/register", {
-    json: { username: "owner", password: "secret-1", deviceName: "PC", platform: "windows" },
+    json: { username: "owner", password: "strong-secret-1", deviceName: "PC", platform: "windows" },
   });
   const statuses = await Promise.all(
     Array.from({ length: 12 }, () =>
@@ -479,7 +479,7 @@ test("reset code guesses stay capped across new codes", async () => {
     PASSWORD_RESET_WEBHOOK_URL: "https://example.invalid/hook",
   });
   await req("POST", "/v1/auth/register", {
-    json: { username: "owner@example.com", password: "secret-1", deviceName: "PC", platform: "windows" },
+    json: { username: "owner@example.com", password: "strong-secret-1", deviceName: "PC", platform: "windows" },
   });
   const realFetch = globalThis.fetch;
   const realNow = Date.now;
@@ -494,7 +494,7 @@ test("reset code guesses stay capped across new codes", async () => {
     const send = () => req("POST", "/v1/auth/password-reset/send-code", { json: { email: "owner@example.com" } });
     const confirm = (c) =>
       req("POST", "/v1/auth/password-reset/confirm", {
-        json: { email: "owner@example.com", code: c, newPassword: "secret-2" },
+        json: { email: "owner@example.com", code: c, newPassword: "strong-secret-2" },
       });
     for (let round = 0; round < 2; round++) {
       await send();

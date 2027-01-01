@@ -6,23 +6,33 @@ const MAX_EVENT_CIPHERTEXT_BYTES = 2 * 1024 * 1024;
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 const USERNAME_RE = /^[a-z0-9._@-]{3,64}$/;
 
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, HEAD, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
-};
-
 const BASE_HEADERS = {
-  ...CORS_HEADERS,
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
   "Content-Type": "application/json; charset=utf-8",
 };
 
-function jsonResp(status, body) {
+function resolveCorsHeaders(request, env) {
+  const allowed = typeof env?.ALLOWED_ORIGIN === "string" ? env.ALLOWED_ORIGIN.trim() : "";
+  const origin = request?.headers?.get("origin") || "";
+  if (allowed && origin && allowed.split(",").map((s) => s.trim()).includes(origin)) {
+    return {
+      "Access-Control-Allow-Origin": origin,
+      "Vary": "Origin",
+      "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, HEAD, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    };
+  }
+  return {};
+}
+
+function jsonResp(status, body, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: BASE_HEADERS,
+    headers: { ...BASE_HEADERS, ...extraHeaders },
   });
 }
 
@@ -145,24 +155,23 @@ function normalizeUsername(raw) {
 
 function validatePasswordInput(raw) {
   if (typeof raw !== "string") {
-    return { err: jsonError(400, "invalid_password", "Password 6~256 ") };
+    return { err: jsonError(400, "invalid_password", "Password must be 10-256 characters.") };
   }
   const chars = Array.from(raw).length;
-  if (chars < 6 || raw.length > 256) {
-    return { err: jsonError(400, "invalid_password", "Password 6~256 ") };
+  if (chars < 10 || raw.length > 256) {
+    return { err: jsonError(400, "invalid_password", "Password must be 10-256 characters.") };
   }
   return { password: raw };
 }
 
-function extractBearerToken(request, url) {
+function extractBearerToken(request, _url) {
   const auth = request.headers.get("authorization") || "";
   const trimmed = auth.trim();
   if (trimmed.toLowerCase().startsWith("bearer ")) {
     const tok = trimmed.slice(7).trim();
     if (tok) return tok;
   }
-  const qTok = (url.searchParams.get("token") || "").trim();
-  return qTok || null;
+  return null;
 }
 
 async function readJsonBody(request, maxBytes) {
@@ -170,10 +179,10 @@ async function readJsonBody(request, maxBytes) {
   try {
     raw = await request.text();
   } catch {
-    return { err: jsonError(400, "bad_body", "Failed") };
+    return { err: jsonError(400, "bad_body", "Failed to read request body") };
   }
-  if (raw.length > maxBytes) {
-    return { err: jsonError(413, "payload_too_large", "Limit") };
+  if (new TextEncoder().encode(raw).length > maxBytes) {
+    return { err: jsonError(413, "payload_too_large", "Payload exceeds limit") };
   }
   try {
     const data = JSON.parse(raw);
@@ -212,11 +221,11 @@ function adminDashboardHtml() {
   // on this sync server; it is never collected from the ping.
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Headquarter Admin</title><style>
+<title>AI Command Nexus Admin</title><style>
 body{font-family:system-ui,sans-serif;margin:24px;max-width:960px}
 table{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #ccc;padding:6px;text-align:left}
 input,button{padding:8px;margin:4px 4px 4px 0}.muted{color:#555}</style></head><body>
-<h1>Headquarter Admin</h1>
+<h1>AI Command Nexus Admin</h1>
 <p class="muted">Anonymous ping: app version + device platform only, country from Cloudflare, no IP or mail stored.
 Account mail is shown only for accounts registered on this server.</p>
 <form id="f"><input id="u" placeholder="Admin username / mail" autocomplete="username" required>
@@ -534,7 +543,7 @@ export class SyncHubDO {
     this.ensureSchema();
 
     if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: BASE_HEADERS });
+      return new Response(null, { status: 204, headers: { ...BASE_HEADERS, ...resolveCorsHeaders(request, this.env) } });
     }
 
     const url = new URL(request.url);
@@ -564,7 +573,15 @@ export class SyncHubDO {
     if (path === "/admin" && method === "GET") {
       return new Response(adminDashboardHtml(), {
         status: 200,
-        headers: { ...CORS_HEADERS, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Type": "text/html; charset=utf-8" },
+        headers: {
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          "X-Frame-Options": "DENY",
+          "Referrer-Policy": "no-referrer",
+          "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+          "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+          "Content-Type": "text/html; charset=utf-8",
+        },
       });
     }
 
@@ -585,7 +602,10 @@ export class SyncHubDO {
       const day = new Date(now).toISOString().slice(0, 10);
       const clientIp = request.headers.get("cf-connecting-ip") || "unknown";
       const rateKey = await sha256HexText(day + ":" + clientIp);
-      if (this.pingRate.size > 10000) this.pingRate.clear();
+      if (this.pingRate.size > 10000) {
+        const oldestKey = this.pingRate.keys().next().value;
+        if (oldestKey !== undefined) this.pingRate.delete(oldestKey);
+      }
       const rate = this.pingRate.get(rateKey);
       if (rate && rate.day === day && rate.count >= PING_DAILY_LIMIT_PER_IP) {
         return jsonError(429, "rate_limited", "Too many pings");
@@ -1236,7 +1256,7 @@ export class SyncHubDO {
         const rows = this.sql
           .exec("SELECT size_bytes FROM blobs WHERE user_id = ? AND sha256 = ?", auth.userId, sha256)
           .toArray();
-        return new Response(null, { status: rows.length > 0 ? 200 : 404, headers: CORS_HEADERS });
+        return new Response(null, { status: rows.length > 0 ? 200 : 404, headers: { ...resolveCorsHeaders(request, this.env), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
       }
 
       if (method === "PUT") {
@@ -1315,7 +1335,7 @@ export class SyncHubDO {
         return new Response(out, {
           status: 200,
           headers: {
-            ...CORS_HEADERS,
+            ...resolveCorsHeaders(request, this.env),
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
             "Content-Type": "application/octet-stream",
@@ -1331,7 +1351,7 @@ export class SyncHubDO {
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: BASE_HEADERS });
+      return new Response(null, { status: 204, headers: { ...BASE_HEADERS, ...resolveCorsHeaders(request, this.env) } });
     }
     const id = env.SYNC_HUB.idFromName("primary");
     const stub = env.SYNC_HUB.get(id);

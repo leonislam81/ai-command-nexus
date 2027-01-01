@@ -8464,7 +8464,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         <div class="modal-card">
           <div class="modal-title">Billah Group · B-Tech Community</div><div class="modal-desc">Headquarter by B-Tech, a Billah Group product. Connect on Facebook and GitHub.</div>
           <div class="modal-footer">
-            <button id="community-open-github-btn" class="btn" type="button" data-open-external="https://github.com/itsmebillah">GitHub</button><button id="community-open-facebook-btn" class="btn" type="button" data-open-external="https://www.facebook.com/itsmebillah">Facebook</button><button id="modal-cancel-btn" class="btn primary" type="button">Close</button>
+            <button id="community-open-github-btn" class="btn" type="button" data-open-external="https://github.com/leonislam81/ai-command-nexus">GitHub</button><button id="modal-cancel-btn" class="btn primary" type="button">Close</button>
           </div>
         </div>
       </div>
@@ -8477,7 +8477,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <div class="modal-title">Support Headquarter</div>
           <div class="modal-desc">Billah Group · B-Tech — Sponsor: scan the Billah Traders Bangla QR to donate.</div><div class="sponsor-qr-grid"><img class="sponsor-qr-img" src="/billah-traders-bangla-qr.png" alt="Billah Traders Bangla QR" /></div><div class="modal-desc"><!-- To enable: set DONATION_ENABLED / DONATION_RECIPIENT in src/main.ts to your own recipient details. --></div>
           <div class="modal-footer">
-            <button id="community-open-github-btn" class="btn" type="button" data-open-external="https://github.com/itsmebillah">GitHub</button><button id="community-open-facebook-btn" class="btn" type="button" data-open-external="https://www.facebook.com/itsmebillah">Facebook</button><button id="modal-cancel-btn" class="btn primary" type="button">Close</button>
+            <button id="community-open-github-btn" class="btn" type="button" data-open-external="https://github.com/leonislam81/ai-command-nexus">GitHub</button><button id="modal-cancel-btn" class="btn primary" type="button">Close</button>
           </div>
         </div>
       </div>
@@ -12005,7 +12005,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             }
           </div>
           <div class="modal-footer">
-            <button id="community-open-github-btn" class="btn" type="button" data-open-external="https://github.com/itsmebillah">GitHub</button><button id="community-open-facebook-btn" class="btn" type="button" data-open-external="https://www.facebook.com/itsmebillah">Facebook</button><button id="modal-cancel-btn" class="btn primary" type="button">Close</button>
+            <button id="community-open-github-btn" class="btn" type="button" data-open-external="https://github.com/leonislam81/ai-command-nexus">GitHub</button><button id="modal-cancel-btn" class="btn primary" type="button">Close</button>
           </div>
         </div>
       </div>
@@ -20740,7 +20740,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       tab: initialTab,
       minimizeToTray: state.settings.minimizeToTray,
       preventSleep: Boolean(state.settings.preventSleep),
-      telemetryEnabled: state.settings.telemetryEnabled ?? true,
+      telemetryEnabled: state.settings.telemetryEnabled ?? false,
       diagSummary: "",
       diagPreview: null,
       diagBusy: false,

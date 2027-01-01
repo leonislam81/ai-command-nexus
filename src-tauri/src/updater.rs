@@ -12,19 +12,19 @@ use url::Url;
 // Set them empty to disable update checks.
 const LATEST_MANIFEST_URL: &str = match option_env!("APP_UPDATE_MANIFEST_URL") {
   Some(v) => v,
-  None => "https://github.com/itsmebillah/headquarter/releases/latest/download/latest.json",
+  None => "https://github.com/leonislam81/ai-command-nexus/releases/latest/download/latest.json",
 };
 const GITHUB_LATEST_API_URL: &str = match option_env!("APP_UPDATE_GITHUB_API_URL") {
   Some(v) => v,
-  None => "https://api.github.com/repos/itsmebillah/headquarter/releases/latest",
+  None => "https://api.github.com/repos/leonislam81/ai-command-nexus/releases/latest",
 };
 const RELEASES_PAGE_URL: &str = match option_env!("APP_RELEASES_PAGE_URL") {
   Some(v) => v,
-  None => "https://github.com/itsmebillah/headquarter/releases",
+  None => "https://github.com/leonislam81/ai-command-nexus/releases",
 };
 const RAW_SERVER_URL: &str = match option_env!("APP_SERVER_URL") {
   Some(v) => v,
-  None => "https://headquarter-sync-server.itsmbillah.workers.dev",
+  None => "",
 };
 
 fn is_allowed_http_loopback(url: &Url) -> bool {
@@ -229,7 +229,7 @@ fn is_newer_version(current: &str, latest: &str) -> bool {
 /// repository releases. Any other host, owner, or repository is rejected,
 /// even if a (possibly compromised) manifest or sync server supplied it.
 const UPDATE_REPO_RELEASE_DOWNLOAD_PREFIX: &str =
-  "/itsmebillah/headquarter/releases/download/";
+  "/leonislam81/ai-command-nexus/releases/download/";
 
 fn validate_download_url(raw: &str) -> Result<Url, String> {
   let parsed = Url::parse(raw.trim()).map_err(|_| "Update".to_string())?;
@@ -540,7 +540,7 @@ async fn enrich_update_result(
 pub async fn check_for_updates(app: &AppHandle) -> Result<UpdateCheckResult, String> {
   let current_version = app.package_info().version.to_string();
   let platform_key = crate::platform::current_platform_name();
-  let user_agent = format!("Headquarter/{current_version}");
+  let user_agent = format!("AICommandNexus/{current_version}");
 
   if let Some(srv_url) = server_releases_url() {
     if let Ok((200..=299, body)) =
@@ -1096,7 +1096,7 @@ pub async fn download_and_install_update(
   let expected_sha256 = require_sha256(req.sha256.as_deref())?;
   let _guard = UpdateLockGuard::try_acquire()?;
   let current_version = app.package_info().version.to_string();
-  let user_agent = format!("Headquarter/{current_version}");
+  let user_agent = format!("AICommandNexus/{current_version}");
   let fallback_name = default_filename_for_platform(&req.version, validated_url.as_str());
   let filename = sanitize_filename(req.filename.as_deref(), &fallback_name);
 
@@ -1183,7 +1183,7 @@ pub async fn download_and_install_update(
 pub async fn open_external_url(app: &AppHandle, raw_url: &str) -> Result<(), String> {
   let parsed = Url::parse(raw_url.trim()).map_err(|_| "".to_string())?;
   if parsed.scheme() != "https" {
-    return Err("Open HTTPS ".to_string());
+    return Err("Only HTTPS external URLs are allowed.".to_string());
   }
 
   #[cfg(desktop)]
@@ -1765,18 +1765,18 @@ mod tests {
   #[test]
   fn update_url_must_be_our_repo_release() {
     assert!(validate_download_url(
-      "https://github.com/itsmebillah/headquarter/releases/download/v0.9.48/Headquarter_0.9.48_x64-setup.exe"
+      "https://github.com/leonislam81/ai-command-nexus/releases/download/v1.0.0/AI-Command-Nexus_1.0.0_x64-setup.exe"
     )
     .is_ok());
     // Other repo, other owner, other host, server host, http: all rejected.
     for bad in [
       "https://github.com/other/headquarter/releases/download/v1/app.exe",
-      "https://github.com/itsmebillah/other/releases/download/v1/app.exe",
+      "https://github.com/leonislam81/other/releases/download/v1/app.exe",
       "https://objects.githubusercontent.com/github-production-release-asset/app.exe",
-      "https://headquarter-sync-server.itsmbillah.workers.dev/app.exe",
-      "http://github.com/itsmebillah/headquarter/releases/download/v1/app.exe",
-      "https://github.com/itsmebillah/headquarter/releases/download/v1/",
-      "https://github.com/itsmebillah/headquarter/archive/refs/tags/v1.zip",
+      "https://example.workers.dev/app.exe",
+      "http://github.com/leonislam81/ai-command-nexus/releases/download/v1/app.exe",
+      "https://github.com/leonislam81/ai-command-nexus/releases/download/v1/",
+      "https://github.com/leonislam81/ai-command-nexus/archive/refs/tags/v1.zip",
     ] {
       assert!(validate_download_url(bad).is_err(), "must reject {bad}");
     }

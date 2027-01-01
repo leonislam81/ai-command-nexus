@@ -1,11 +1,11 @@
 [package]
-name = "headquarter"
-version = "0.9.6"
+name = "ai-command-nexus"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.85"
 
 [lib]
-name = "headquarter_lib"
+name = "ai_command_nexus_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

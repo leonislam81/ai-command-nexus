@@ -20,7 +20,7 @@ permissions:
 
 # One release at a time, so an older build can never finish last and become "latest".
 concurrency:
-  group: headquarter-release
+  group: ai-command-nexus-release
   cancel-in-progress: false
 
 jobs:
@@ -39,7 +39,7 @@ jobs:
           TAG="v${VERSION}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Releasing Headquarter ${VERSION} (${TAG})"
+          echo "Releasing AI Command Nexus ${VERSION} (${TAG})"
 
   windows:
     name: Windows x64 (NSIS)
@@ -80,7 +80,7 @@ jobs:
       - run: npm ci
       - name: Fetch sing-box sidecar binaries
         run: node scripts/fetch-sing-box.mjs --targets x86_64-pc-windows-msvc
-      - name: Build Headquarter (Tauri, MSI + NSIS installers)
+      - name: Build AI Command Nexus (Tauri, MSI + NSIS installers)
         run: npm run tauri -- build --target x86_64-pc-windows-msvc --bundles nsis,msi --config src-tauri/tauri.desktop.conf.json
       - name: Collect Windows packages (MSI, NSIS, Portable ZIP)
         env:
@@ -91,26 +91,26 @@ jobs:
           mkdir -p out
           exe=$(find src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis -maxdepth 1 -type f -name '*-setup.exe' | head -n 1)
           msi=$(find src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi -maxdepth 1 -type f -name '*.msi' | head -n 1)
-          app_bin="src-tauri/target/x86_64-pc-windows-msvc/release/headquarter.exe"
+          app_bin="src-tauri/target/x86_64-pc-windows-msvc/release/ai-command-nexus.exe"
           sing_bin="src-tauri/binaries/sing-box-x86_64-pc-windows-msvc.exe"
           if [ -z "$exe" ]; then echo "::error::No NSIS *-setup.exe found"; exit 1; fi
           if [ -z "$msi" ]; then echo "::error::No WiX *.msi found"; exit 1; fi
           if [ ! -f "$app_bin" ]; then echo "::error::Compiled app executable not found at $app_bin"; exit 1; fi
-          cp "$exe" "out/Headquarter_${VER}_x64-setup.exe"
-          cp "$msi" "out/Headquarter_${VER}_x64.msi"
-          mkdir -p "portable_stage/Headquarter_${VER}_x64"
-          cp "$app_bin" "portable_stage/Headquarter_${VER}_x64/Headquarter.exe"
-          if [ -f "$sing_bin" ]; then cp "$sing_bin" "portable_stage/Headquarter_${VER}_x64/sing-box.exe"; fi
-          powershell.exe -NoProfile -Command "Compress-Archive -Path 'portable_stage/Headquarter_${VER}_x64' -DestinationPath 'out/Headquarter_${VER}_x64-portable.zip' -Force"
+          cp "$exe" "out/AI-Command-Nexus_${VER}_x64-setup.exe"
+          cp "$msi" "out/AI-Command-Nexus_${VER}_x64.msi"
+          mkdir -p "portable_stage/AI-Command-Nexus_${VER}_x64"
+          cp "$app_bin" "portable_stage/AI-Command-Nexus_${VER}_x64/AI-Command-Nexus.exe"
+          if [ -f "$sing_bin" ]; then cp "$sing_bin" "portable_stage/AI-Command-Nexus_${VER}_x64/sing-box.exe"; fi
+          powershell.exe -NoProfile -Command "Compress-Archive -Path 'portable_stage/AI-Command-Nexus_${VER}_x64' -DestinationPath 'out/AI-Command-Nexus_${VER}_x64-portable.zip' -Force"
           ls -lh out
       - name: Upload Windows packages artifact
         uses: actions/upload-artifact@v4
         with:
-          name: headquarter-windows-x64
+          name: ai-command-nexus-windows-x64
           path: |
-            out/Headquarter_*_x64.msi
-            out/Headquarter_*_x64-setup.exe
-            out/Headquarter_*_x64-portable.zip
+            out/AI-Command-Nexus_*_x64.msi
+            out/AI-Command-Nexus_*_x64-setup.exe
+            out/AI-Command-Nexus_*_x64-portable.zip
           if-no-files-found: error
 
   android:
@@ -242,13 +242,13 @@ jobs:
           echo "Using signed APK: $apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
           unzip -l "$apk" | grep -E "lib/(arm64-v8a|armeabi-v7a)/lib(accounthub_lib|accounthub_sing_box)\.so" || true
-          cp "$apk" "out/Headquarter_${VER}_android.apk"
+          cp "$apk" "out/AI-Command-Nexus_${VER}_android.apk"
           ls -lh out
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: headquarter-android-apk
-          path: out/Headquarter_*_android.apk
+          name: ai-command-nexus-android-apk
+          path: out/AI-Command-Nexus_*_android.apk
           if-no-files-found: error
 
   publish:
@@ -300,8 +300,8 @@ jobs:
                   for chunk in iter(lambda: fh.read(1 << 20), b""):
                       h.update(chunk)
               return {"url": f"{base}/{filename}", "sha256": h.hexdigest(), "filename": filename, "size": p.stat().st_size}
-          exe_name = f"Headquarter_{ver}_x64-setup.exe"
-          apk_name = f"Headquarter_{ver}_android.apk"
+          exe_name = f"AI-Command-Nexus_{ver}_x64-setup.exe"
+          apk_name = f"AI-Command-Nexus_{ver}_android.apk"
           import hashlib, shutil
           import hashlib
           min_version = os.environ.get("MIN_SUPPORTED_VERSION") or "0.0.0"
@@ -315,7 +315,7 @@ jobs:
               "minSupportedVersion": min_version,
               "minVersion": min_version,
               "minVersionEnforceAtMs": None,
-              "minVersionNotice": "Please update Headquarter to the latest version. / অনুগ্রহ করে Headquarter সর্বশেষ সংস্করণে আপডেট করুন।",
+              "minVersionNotice": "Please update AI Command Nexus to the latest version. / অনুগ্রহ করে AI Command Nexus সর্বশেষ সংস্করণে আপডেট করুন।",
           }
           (dist / "latest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           print((dist / "latest.json").read_text(encoding="utf-8"))
@@ -332,7 +332,7 @@ jobs:
           import datetime, hashlib, json, os, pathlib, re, shutil
           ver = os.environ["VER"]
           repo = os.environ["REPO"]
-          hot_tag = "headquarter-hot-update"
+          hot_tag = "ai-command-nexus-hot-update"
           fdist = pathlib.Path("frontend-dist")
           out = pathlib.Path("hot-dist")
           notes = pathlib.Path("release_notes.txt").read_text(encoding="utf-8").strip()
@@ -366,11 +366,11 @@ jobs:
           }
           (out / "latest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           PY
-          if gh release view "headquarter-hot-update" >/dev/null 2>&1; then
-            gh release upload "headquarter-hot-update" hot-dist/* --clobber
-            gh release edit "headquarter-hot-update" --prerelease --title "Headquarter frontend hot updates" --notes "Automatically published frontend hot-update bundles."
+          if gh release view "ai-command-nexus-hot-update" >/dev/null 2>&1; then
+            gh release upload "ai-command-nexus-hot-update" hot-dist/* --clobber
+            gh release edit "ai-command-nexus-hot-update" --prerelease --title "AI Command Nexus frontend hot updates" --notes "Automatically published frontend hot-update bundles."
           else
-            gh release create "headquarter-hot-update" hot-dist/* --prerelease --target "$GITHUB_SHA" --title "Headquarter frontend hot updates" --notes "Automatically published frontend hot-update bundles."
+            gh release create "ai-command-nexus-hot-update" hot-dist/* --prerelease --target "$GITHUB_SHA" --title "AI Command Nexus frontend hot updates" --notes "Automatically published frontend hot-update bundles."
           fi
       - name: Publish Latest Release
         env:
@@ -380,7 +380,7 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           {
-            echo "### Headquarter v${VER}"
+            echo "### AI Command Nexus v${VER}"
             echo ""
             cat release_notes.txt
             echo ""
@@ -388,14 +388,14 @@ jobs:
             echo ""
             echo "| Platform | Package |"
             echo "| :--- | :--- |"
-            echo "| Windows x64 (MSI Installer) | \`Headquarter_${VER}_x64.msi\` |"
-            echo "| Windows x64 (Portable ZIP) | \`Headquarter_${VER}_x64-portable.zip\` |"
-            echo "| Windows x64 (NSIS Setup) | \`Headquarter_${VER}_x64-setup.exe\` |"
-            echo "| Android (Universal ARM64 + ARMv7a) | \`Headquarter_${VER}_android.apk\` |"
+            echo "| Windows x64 (MSI Installer) | \`AI-Command-Nexus_${VER}_x64.msi\` |"
+            echo "| Windows x64 (Portable ZIP) | \`AI-Command-Nexus_${VER}_x64-portable.zip\` |"
+            echo "| Windows x64 (NSIS Setup) | \`AI-Command-Nexus_${VER}_x64-setup.exe\` |"
+            echo "| Android (Universal ARM64 + ARMv7a) | \`AI-Command-Nexus_${VER}_android.apk\` |"
           } > release_body.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
             gh release edit "$TAG" --latest --notes-file release_body.md
           else
-            gh release create "$TAG" dist/* --latest --target "$GITHUB_SHA" --title "Headquarter v${VER}" --notes-file release_body.md
+            gh release create "$TAG" dist/* --latest --target "$GITHUB_SHA" --title "AI Command Nexus v${VER}" --notes-file release_body.md
           fi

@@ -1,27 +1,21 @@
 <div align="center">
 
-<img src="assets/headquarter-logo.png" alt="Headquarter by B-Tech" width="320" />
+<img src="website/assets/app-logo.svg" alt="AI Command Nexus" width="96" />
 
-# Headquarter by B-Tech
+# AI Command Nexus
 
-### Manage Muse, ChatGPT, Gemini, Claude and more AI accounts in one app.
+### A hardened, local-first multi-AI account & orchestration workspace.
 
-[![Latest release](https://img.shields.io/github/v/release/itsmebillah/headquarter)](https://github.com/itsmebillah/headquarter/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/itsmebillah/headquarter/total)](https://github.com/itsmebillah/headquarter/releases)
-[![License](https://img.shields.io/github/license/itsmebillah/headquarter)](LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/itsmebillah/headquarter?style=social)](https://github.com/itsmebillah/headquarter/stargazers)
-![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Android-blue)
-![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri%202%20%2B%20Rust-orange)
+[![License](https://img.shields.io/github/license/leonislam81/ai-command-nexus)](LICENSE)
+[![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri%202%20%2B%20Rust-orange)](https://tauri.app)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Android-blue)
+![Telemetry](https://img.shields.io/badge/telemetry-off%20by%20default-brightgreen)
 
-**One app for all your AI accounts — group chat, a manager AI, PC control, and sync across devices, with no browser-tab chaos.**
+**One secure desktop & mobile workspace for Muse, ChatGPT, Gemini, Claude, DeepSeek, Grok, Manus, Perplexity, and custom models — with isolated containers, group chat, manager AI, PC control, and end-to-end encrypted sync.**
 
-Headquarter is a free AI account manager and AI manager app for people who use multiple ChatGPT accounts, multiple Claude accounts, a Gemini account manager setup, or a Muse AI manager workflow in one AI workspace. As a multi AI workspace and virtual AI office — your AI office, AI department, or whole AI company, with a manager AI as the AI boss — it works as an AI dashboard and AI control center where you can switch AI accounts, use an AI limit switch when one account hits its limit, run an AI group chat or multi AI chat, and coordinate everything with an AI agent manager and AI team manager. It is one of those free AI tools that works as both a Windows AI app and an Android AI app — the AI headquarter (Headquarter AI) by Billah Group / B-Tech.
+[Report an issue](https://github.com/leonislam81/ai-command-nexus/issues) · [Security Policy](SECURITY.md) · [Attribution & Notice](NOTICE)
 
-
-
-[**⬇️ Download the latest release**](https://github.com/itsmebillah/headquarter/releases/latest) · [All releases](https://github.com/itsmebillah/headquarter/releases) · [Report an issue](https://github.com/itsmebillah/headquarter/issues)
-
-<sub>Free & open source · Built with <strong>Tauri 2</strong>, <strong>Rust</strong>, and <strong>React</strong> · Made in Bangladesh 🇧🇩</sub>
+<sub>Apache-2.0 Licensed · Built with <strong>Tauri 2</strong>, <strong>Rust</strong>, and <strong>React</strong></sub>
 
 </div>
 
@@ -29,94 +23,57 @@ Headquarter is a free AI account manager and AI manager app for people who use m
 
 ## ✨ Features
 
-- **∞ Unlimited Multi-AI Hub** — run accounts across Muse, ChatGPT, Gemini, Claude, DeepSeek, Grok, Manus & Perplexity in one workspace.
-- **💬 Group Chat** — bring multiple AI accounts together in one conversation.
-- **🧭 Manager AI** — let a manager AI help coordinate your other AI accounts and tasks.
-- **🖥️ PC Control** — control your PC from the app as part of your AI workflow.
-- **🔄 Sync Across Devices** — keep your setup in sync between desktop and Android with encrypted LAN/WebDAV/self-hosted sync.
-- **🗂️ Isolated Containers** — every account gets its own isolated session storage with category tags.
-- **📡 Broadcast & Compare** — send one prompt across multiple AI accounts and compare answers side by side.
-- **🔒 Privacy PIN Lock** — protect logged-in AI sessions with a local PIN lock and encrypted local backups.
-- **🌐 Per-Account Proxies** — assign dedicated HTTP/HTTPS/SOCKS5 proxies per account.
-- **📱 Desktop + Android** — native Windows installer and Android APK.
+- **∞ Multi-AI Account Hub** — Manage multiple accounts across Muse, ChatGPT, Gemini, Claude, DeepSeek, Grok, Manus, Perplexity, and custom OpenAI-compatible providers.
+- **🗂️ Isolated Session Containers** — Every account runs in its own isolated storage container with category tags and per-account proxy routing.
+- **💬 Group Chat & Manager AI** — Coordinate multiple AI accounts in one conversation with a built-in orchestration brain.
+- **📡 Broadcast & Compare** — Send one prompt to multiple AI accounts and compare responses side by side.
+- **🖥️ Least-Privilege PC Control** — Desktop automation defaults to **disabled** (`enabled: false`), **remote control disabled**, and **`AlwaysAsk` approval mode**.
+- **🔄 Encrypted Cross-Device Sync** — Optional LAN, WebDAV, relay, and self-hosted sync encrypted with **AES-256-GCM** and **PBKDF2-HMAC-SHA256 (600,000 iterations)**.
+- **🔒 Privacy & Local-First Security** — Zero telemetry by default, no hardcoded third-party servers, strict CSP, and mandatory SHA-256 verification on updates.
 
-## 📸 Screenshots
+## 🛡️ Security Upgrades in AI Command Nexus
 
-| Headquarter | Group Chat (Desktop) | Muse Accounts (Android) |
-| :---: | :---: | :---: |
-| ![Headquarter main screen](docs/screenshots/headquarter-main.png) | ![Desktop group chat](docs/screenshots/desktop-group-chat.png) | ![Android Muse accounts](docs/screenshots/android-muse-accounts.png) |
+Compared to the upstream fork, AI Command Nexus includes:
 
-More screenshots are in [`docs/screenshots`](docs/screenshots).
+1. **Zero Telemetry by Default**: `telemetry_enabled` defaults to `false` in Rust (`observability.rs`, `storage.rs`) and TypeScript (`src/main.ts`).
+2. **No Hardcoded Upstream Servers**: Removed hardcoded `workers.dev` fallback URLs from `updater.rs`, `self_hosted_sync.rs`, `site_adapters.rs`, `sync_bundle.rs`, and `.env.example`.
+3. **Eliminated Insecure TLS Bypass**: Removed the silent fallback to `danger_accept_invalid_certs(true)` when fetching proxy subscriptions in `singbox_sidecar.rs`.
+4. **Hardened Sync Encryption**: Increased PBKDF2-HMAC-SHA256 iterations from `120,000` to `600,000` (while maintaining backwards-compatible decryption via envelope iteration metadata).
+5. **Strict Tauri CSP**: Added `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, and tightened `object-src 'none'`.
+6. **Hardened Cloudflare Relay Worker (`relay-worker/`)**: Added HSTS, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`; enforced 16+ char tokens; disabled unauthenticated open slot writes unless `ALLOW_OPEN_SLOTS=true` is explicitly set; prevented `HEAD` slot enumeration; validated nonce format.
+7. **Hardened Cloudflare Sync Server (`sync-server-cf/`)**: Replaced wildcard CORS `*` with env-configurable `ALLOWED_ORIGIN`; removed query-string bearer tokens (`?token=`); fixed UTF-8 byte length checks in `readJsonBody`; raised minimum password length to 10 characters; added strict CSP & security headers on `/admin`; fixed rate-limit bypass on `/v1/ping` map overflow.
+8. **Mandatory Update Verification**: Installer and frontend hot-update downloads remain pinned to `leonislam81/ai-command-nexus` GitHub Releases with mandatory SHA-256 verification.
 
-## ⬇️ Install / Download
+## 🔧 Optional Server Configuration
 
-Download the latest Windows installer or Android APK from the [**Releases page**](https://github.com/itsmebillah/headquarter/releases/latest).
-
-1. Open the latest release.
-2. Download the installer for Windows, or the APK for Android.
-3. Install it, sign in to your AI accounts, and start chatting.
-
-## 🚀 How it works
-
-1. **Add your accounts** — sign in to Muse, ChatGPT, Gemini, Claude, and other supported AI services inside Headquarter; each account stays in its own isolated container.
-2. **Chat your way** — use accounts one by one, broadcast one prompt to many and compare answers, or bring them together in a group chat coordinated by the manager AI.
-3. **Stay in sync** — optionally sync your setup across your Windows PC and Android phone with encrypted LAN, WebDAV, or self-hosted sync.
-
-## 🔐 Privacy — your data stays yours
-
-Headquarter is local-first: your accounts, sessions, and data stay on your devices. Sync, relay, telemetry, diagnostics, and update checks only contact a server **you** configure (see [Server configuration](#-server-configuration) below); with nothing configured, they contact no server at all. There are no ads and no extra sign-up.
-
-## 🌍 English / বাংলা
-
-**English:** Headquarter by B-Tech lets you manage Muse, ChatGPT, Gemini, Claude, and more AI accounts in one app — with group chat, a manager AI, PC control, and sync across devices.
-
-**বাংলা:** B-Tech-এর Headquarter দিয়ে Muse, ChatGPT, Gemini, Claude সহ আরও অনেক AI অ্যাকাউন্ট একটিমাত্র অ্যাপেই পরিচালনা করুন — গ্রুপ চ্যাট, ম্যানেজার AI, পিসি কন্ট্রোল এবং সব ডিভাইসে সিঙ্কসহ।
-
----
-
-## 🔧 Server configuration
-
-Sync, relay, telemetry, diagnostics, and update checks only contact a server
-**you** configure at build time. With nothing configured, they contact no
-server at all:
+With nothing configured, AI Command Nexus operates strictly local-first and contacts no external sync, relay, or telemetry servers.
 
 | Build-time env var | Purpose |
 | :--- | :--- |
-| `APP_SERVER_URL` | Your sync/telemetry/diagnostics server base URL |
-| `APP_RELAY_URL` | Your encrypted relay (Cloudflare Worker) URL |
-| `APP_UPDATE_MANIFEST_URL` | Your update manifest (`latest.json`) URL |
-| `APP_UPDATE_GITHUB_API_URL` | Your releases API URL (optional) |
-| `APP_RELEASES_PAGE_URL` | Your releases page URL (optional) |
-| `APP_PRO_PUBLIC_KEY_B64` | Public key for signed site-adapter configs (optional) |
-| `APP_COMMUNITY_QR_URL` | Your community QR config JSON URL (runtime, optional) |
+| `APP_SERVER_URL` | Your self-hosted sync server base URL (default: unset) |
+| `APP_RELAY_URL` | Your encrypted relay worker WebSocket URL (default: unset) |
+| `APP_UPDATE_MANIFEST_URL` | Release update manifest URL (defaults to this repo's Releases) |
+| `APP_UPDATE_GITHUB_API_URL` | Releases API URL (defaults to this repo's Releases API) |
+| `APP_RELEASES_PAGE_URL` | Releases page URL (defaults to this repo's Releases page) |
+| `APP_PRO_PUBLIC_KEY_B64` | Optional Ed25519 public key for signed site-adapter configs |
 
-Telemetry, when a server is configured and telemetry is enabled in settings,
-sends only anonymous feature-usage counts (no account, session, or token data).
-
-Donations are **disabled** by default (`DONATION_ENABLED` / `DONATION_RECIPIENT`
-in `src/main.ts`).
-
-## ⬇️ Download
-
-Get the latest Windows and Android builds from the
-[Releases page](https://github.com/itsmebillah/headquarter/releases/latest).
-
-## 🛠️ Build from source
+## 🛠️ Build from Source
 
 ```bash
 npm install
-npm run tauri dev      # desktop dev
-npm run tauri build    # desktop release build
+npm run build          # typecheck + icon generation + Vite production build
+npm run tauri dev      # desktop dev (requires Rust toolchain)
+npm run tauri build    # desktop release build (requires Rust toolchain)
 ```
 
 Android builds use the Tauri Android toolchain (`npm run tauri android build`).
 
-## 🙏 Credit
+## 🙏 License & Attribution
 
-Headquarter is a fork of
-[Claude-Session-Manager](https://github.com/Denialzz/claude-session-manager)
-by Denialzz. Thank you to the original author and contributors.
+Licensed under the **Apache License, Version 2.0** — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
----
+AI Command Nexus is a security-hardened fork and rebrand of:
+- [**Headquarter**](https://github.com/itsmebillah/headquarter) by itsmebillah / B-Tech · Billah Group
+- [**Claude-Session-Manager**](https://github.com/Denialzz/claude-session-manager) by Denialzz
 
-**Keywords:** AI account manager, multiple ChatGPT accounts, multiple Claude accounts, Gemini account manager, Muse AI manager, AI group chat, multi AI chat, AI agent manager, switch AI accounts, AI limit switch, free AI tools, Windows AI app, Android AI app, AI headquarter, Headquarter AI, AI manager app, AI team manager, AI office, virtual AI office, AI workspace, multi AI workspace, AI dashboard, AI control center, AI boss, manager AI, AI department, AI company, Billah Group, B-Tech
+Many thanks to the original authors and contributors.

@@ -1,0 +1,22 @@
+AI Command Nexus
+Copyright 2027 leonislam81
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+This product includes software forked and upgraded from:
+- Headquarter (https://github.com/itsmebillah/headquarter) — Copyright 2026 itsmebillah / B-Tech · Billah Group
+- Claude-Session-Manager (https://github.com/Denialzz/claude-session-manager) — Copyright Denialzz
+- Original Apache-2.0 license notice: Copyright 2026 ldjx7
+
+Modifications in AI Command Nexus include:
+- Rebranding to AI Command Nexus (ai-command-nexus)
+- Security hardening: telemetry disabled by default, removal of hardcoded upstream server/relay URLs,
+  removal of insecure TLS certificate bypass fallback in proxy subscription fetching,
+  PBKDF2-HMAC-SHA256 iteration increase (120,000 -> 600,000), stricter Tauri CSP,
+  hardened Cloudflare relay worker and sync server (CORS restrictions, removal of query-string tokens,
+  UTF-8 byte length validation, stronger password minimum, security response headers,
+  safe rate-limiter eviction, authenticated cloud slot writes).

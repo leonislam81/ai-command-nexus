@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Headquarter",
-  "version": "0.9.6",
-  "identifier": "com.headquarter.app",
+  "productName": "AI Command Nexus",
+  "version": "1.0.0",
+  "identifier": "com.aicommandnexus.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,12 +12,12 @@
   "app": {
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'self' data: blob:; object-src 'self' data: blob:; worker-src 'self' blob:; connect-src ipc: http://ipc.localhost https://ipc.localhost http://tauri.localhost https://tauri.localhost"
+      "csp": "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'self' data: blob:; worker-src 'self' blob:; connect-src ipc: http://ipc.localhost https://ipc.localhost http://tauri.localhost https://tauri.localhost"
     }
   },
   "bundle": {
     "active": true,
-    "shortDescription": "Headquarter \u2014 one app for every AI account",
+    "shortDescription": "AI Command Nexus \u2014 secure multi-AI account & orchestration workspace",
     "targets": [
       "dmg",
       "nsis"

@@ -127,6 +127,14 @@ const assert = require("node:assert/strict");
   await p.reload();
   await btn("Add account");
   await click("ChatGPT");
+  await has("Opened in Chrome. Sign-in stays in Chrome.");
+  assert.deepEqual(await p.evaluate(() => window.calls.at(-1)), {
+    type: "chrome",
+    provider: "openai",
+  });
+  await btn("Add account");
+  await btn("Separate profile");
+  await click("ChatGPT");
   await p
     .locator("dialog")
     .getByText("Verified", { exact: true })

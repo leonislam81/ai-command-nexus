@@ -83,6 +83,7 @@ function App() {
     [message, notify] = useState("");
   const serial = useRef(0);
 
+  const [chrome, useChromeMode] = useState(native);
   const busy = useRef(false);
   const [checks, mark] = useState<Record<string, Verdict>>({});
   const [reauth, setReauth] = useState<string | null>(null);
@@ -297,6 +298,19 @@ function App() {
     navigate(3);
   }
   function choose(id: string) {
+    if (native && chrome) {
+      void run({ type: "chrome", provider: providerKey(id) }, () => {
+        show(null);
+        setFind("");
+        notify(
+          t(
+            "Opened in Chrome. Sign-in stays in Chrome.",
+            "Chrome-এ খোলা হয়েছে। লগইন Chrome-এই থাকবে।",
+          ),
+        );
+      });
+      return;
+    }
     if (native) {
       void run({ type: "add", provider: providerKey(id) }, () => {
         setReauth(null);
@@ -981,11 +995,32 @@ function App() {
           {working && <p role="status">{t("Working…", "অপেক্ষা করুন…")}</p>}
           {(dialog === "add" || dialog === "all") && (
             <>
+              {native && (
+                <div className="tabs">
+                  <button
+                    className={chrome ? "active" : ""}
+                    onClick={() => useChromeMode(true)}
+                  >
+                    {t("Use Chrome", "Chrome ব্যবহার করুন")}
+                  </button>
+                  <button
+                    className={!chrome ? "active" : ""}
+                    onClick={() => useChromeMode(false)}
+                  >
+                    {t("Separate profile", "আলাদা প্রোফাইল")}
+                  </button>
+                </div>
+              )}
               <p>
-                {t(
-                  "Select a platform. You can add multiple accounts for each.",
-                  "প্ল্যাটফর্ম বাছুন। একই প্ল্যাটফর্মে একাধিক অ্যাকাউন্ট যোগ করা যাবে।",
-                )}
+                {native && chrome
+                  ? t(
+                      "Opens in your current Chrome profile. To save a separate Orvian account, choose Separate profile.",
+                      "চালু Chrome প্রোফাইলে খুলবে। Orvian-এ সেভ করতে আলাদা প্রোফাইল বেছে নিন।",
+                    )
+                  : t(
+                      "Select a platform. You can add multiple accounts for each.",
+                      "প্ল্যাটফর্ম বাছুন। একই প্ল্যাটফর্মে একাধিক অ্যাকাউন্ট যোগ করা যাবে।",
+                    )}
               </p>
               {dialog === "all" && (
                 <SearchBox

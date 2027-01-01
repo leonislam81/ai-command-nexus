@@ -88,6 +88,9 @@ struct Desktop {
 #[derive(serde::Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 enum Action {
+    Chrome {
+        provider: String,
+    },
     List,
     Check {
         id: UuidString,
@@ -268,6 +271,23 @@ impl Desktop {
                     w.hide()?;
                 }
                 verdict = Some(v);
+            }
+            Action::Chrome { provider } if self.pending.is_none() => {
+                // Only a known provider origin, in the existing browser context.
+                let host = hosts(&provider)?[0];
+                let exe = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+                    .into_iter()
+                    .filter_map(std::env::var_os)
+                    .map(|v| PathBuf::from(v).join("Google/Chrome/Application/chrome.exe"))
+                    .find(|p| p.is_file())
+                    .ok_or("Chrome unavailable")?;
+                let child = std::process::Command::new(exe)
+                    .arg(format!("https://{host}/"))
+                    .spawn()?;
+                std::thread::spawn(move || {
+                    let mut child = child;
+                    let _ = child.wait();
+                });
             }
             Action::List => {}
             Action::Hide => {

@@ -1,8 +1,12 @@
 # Phase 5 Windows preview
 
-## ChatGPT
+## Chrome (default)
 
-Choose Add account, select ChatGPT and sign in on the provider page. Leave the site window open and return to the manager. It checks every 4.5 seconds while login is pending. Choose Save profile after Verified appears. Save performs another check. Repeat with a second profile. Open a card or press Ctrl K and select the profile number.
+Add account → Use Chrome → ChatGPT opens the provider homepage in Chrome. Windows launches the installed Chrome executable with only the approved HTTPS URL. Chrome chooses the destination window and profile. This is a browser shortcut. It does not create a profile or import authentication into Orvian. Google and ChatGPT may have separate sign-in states.
+
+## ChatGPT in a separate Orvian profile
+
+Choose Add account, select Separate profile, select ChatGPT and sign in on the provider page. Leave the site window open and return to the manager. It checks every 4.5 seconds while login is pending. Choose Save profile after Verified appears. Save performs another check. Repeat with a second profile. Open a card or press Ctrl K and select the profile number.
 
 An expired session opens its sign-in window. A mismatched identity or unavailable check blocks activation. If verification remains unavailable, check connectivity and the official sign-in page. Do not disable provider safeguards or supply cookies. A wrong identity cannot overwrite a saved binding. A new account needs a new profile.
 

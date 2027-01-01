@@ -3965,30 +3965,30 @@ fn dedupe_merges_case_insensitive_gemini_email_aliases() {
       "groupChats": [
         {
           "id": "g1",
-          "name": "G",
+          "name": "研究群",
           "members": [
             { "providerId": "muse", "uuid": "00000000-0000-4000-8000-000000000031" },
             { "providerId": "muse", "uuid": "00000000-0000-4000-8000-000000000031" },
             { "providerId": "hark", "uuid": "00000000-0000-4000-8000-000000000099" }
           ],
-          "sharedContext": "    ",
+          "sharedContext": "  使用简体中文回答  ",
           "sharedSkills": [
             {
               "id": "sk1",
-              "name": "",
-              "description": "",
-              "content": "",
+              "name": "严谨校验",
+              "description": "检查边界条件",
+              "content": "给出结论前说明前置条件",
               "enabled": true
             }
           ],
           "memberRoles": [
             {
               "member": { "providerId": "muse", "uuid": "00000000-0000-4000-8000-000000000031" },
-              "role": ""
+              "role": "主架构师"
             },
             {
               "member": { "providerId": "hark", "uuid": "00000000-0000-4000-8000-000000000099" },
-              "role": "RemovedMembersRole"
+              "role": "已移除成员角色"
             }
           ],
           "messages": [
@@ -4024,11 +4024,11 @@ fn dedupe_merges_case_insensitive_gemini_email_aliases() {
     let g = &store.group_chats[0];
     assert_eq!(g.members.len(), 1);
     assert_eq!(g.members[0].uuid, "00000000-0000-4000-8000-000000000031");
-    assert_eq!(g.shared_context, "");
+    assert_eq!(g.shared_context, "使用简体中文回答");
     assert_eq!(g.shared_skills.len(), 1);
-    assert_eq!(g.shared_skills[0].name, "");
+    assert_eq!(g.shared_skills[0].name, "严谨校验");
     assert_eq!(g.member_roles.len(), 1);
-    assert_eq!(g.member_roles[0].role, "");
+    assert_eq!(g.member_roles[0].role, "主架构师");
     assert_eq!(g.messages.len(), 3);
     assert_eq!(g.messages[0].status, GroupReplyStatus::Done);
     assert_eq!(g.messages[1].status, GroupReplyStatus::Error);
@@ -4323,12 +4323,12 @@ fn dedupe_merges_case_insensitive_gemini_email_aliases() {
       "accounts": [{
         "providerId": "cue",
         "uuid": base,
-        "alias": "Cue",
+        "alias": "Cue主号",
         "authState": "authenticated"
       }],
       "groupChats": [{
         "id": "g1",
-        "name": "",
+        "name": "指挥团",
         "members": [
           { "providerId": "cue", "uuid": format!("{base}#role_a") },
           { "providerId": "cue", "uuid": format!("{base}#role_b") }
@@ -4338,8 +4338,8 @@ fn dedupe_merges_case_insensitive_gemini_email_aliases() {
       }],
       "notes": [{
         "id": "n1",
-        "title": "",
-        "content": "# ",
+        "title": "项目备忘",
+        "content": "# 正文",
         "tags": ["arch"],
         "pinned": true,
         "createdAtMs": 100,
@@ -4358,7 +4358,7 @@ fn dedupe_merges_case_insensitive_gemini_email_aliases() {
       Some("11111111-1111-4111-8111-111111111111#role_a")
     );
     assert_eq!(migrated.notes.len(), 1);
-    assert_eq!(migrated.notes[0].title, "");
+    assert_eq!(migrated.notes[0].title, "项目备忘");
   }
 
   #[test]

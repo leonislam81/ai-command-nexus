@@ -1,4 +1,4 @@
-use headquarter_sync_server::{build_router, AppState, ServerConfig};
+use ai_command_nexus_sync_server::{build_router, AppState, ServerConfig};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

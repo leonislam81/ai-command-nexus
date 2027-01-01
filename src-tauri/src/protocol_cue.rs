@@ -2350,12 +2350,12 @@ mod tests {
       "event": {
         "type": "eventsNotifyEventsAfter",
         "events": [
-          { "type": "chat", "id": "a1", "sender": "assistant", "timestamp": 2300, "content": "" }
+          { "type": "chat", "id": "a1", "sender": "assistant", "timestamp": 2300, "content": "详细结果已送达" }
         ]
       }
     });
     assert!(acc.push_frame(&notify, "s1"));
-    assert_eq!(acc.combined_text(), "");
+    assert_eq!(acc.combined_text(), "详细结果已送达");
 
     let real_stop = serde_json::json!({
       "type": "event",
@@ -2372,15 +2372,15 @@ mod tests {
     let payload = serde_json::json!({
       "status": "ready",
       "events": [
-        { "id": "m2", "type": "chat", "sender": "assistant", "timestamp": 200, "content": ". " },
-        { "id": "m2", "type": "chat", "sender": "assistant", "timestamp": 200, "content": ". " },
+        { "id": "m2", "type": "chat", "sender": "assistant", "timestamp": 200, "content": "还没完全整理完。" },
+        { "id": "m2", "type": "chat", "sender": "assistant", "timestamp": 200, "content": "还没完全整理完。" },
         { "id": "m_hid", "type": "chat", "sender": "assistant", "timestamp": 250, "noRender": true, "content": "internal" },
-        { "id": "m1", "type": "chat", "sender": "user", "timestamp": 100, "content": "" }
+        { "id": "m1", "type": "chat", "sender": "user", "timestamp": 100, "content": "看完了吗" }
       ],
       "turns": [
         {
           "events": [
-            { "id": "m3", "type": "chat", "sender": "assistant", "timestamp": 300, "content": "" }
+            { "id": "m3", "type": "chat", "sender": "assistant", "timestamp": 300, "content": "整理完毕的详细结果" }
           ]
         }
       ]
@@ -2400,20 +2400,20 @@ mod tests {
         {
           "uid": "ag-research",
           "sessionUid": "sess-research",
-          "name": "Assistant",
-          "description": "",
+          "name": "调研助手",
+          "description": "负责深挖资料",
           "isManus": false
         },
         {
           "uid": "ag-manus",
           "sessionUid": "sess-manus",
-          "name": "Manus ",
+          "name": "Manus 主角",
           "isManus": true
         },
         {
           "uid": "ag-empty",
           "sessionUid": "   ",
-          "name": ""
+          "name": "无效"
         }
       ]
     });
@@ -2422,7 +2422,7 @@ mod tests {
     assert!(list[0].is_manus);
     assert_eq!(list[0].agent_uid, "ag-manus");
     assert_eq!(list[1].agent_uid, "ag-research");
-    assert_eq!(list[1].description.as_deref(), Some(""));
+    assert_eq!(list[1].description.as_deref(), Some("负责深挖资料"));
   }
 
   #[test]

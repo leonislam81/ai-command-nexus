@@ -291,14 +291,16 @@ fn evaluate_account_quota(acc: &AccountRecord) -> AccountQuotaEval {
         || is_quota_value_low(extra_val));
     let extra_is_cap = d.extra_label.as_deref().is_some_and(|lbl| {
       let lower = lbl.to_ascii_lowercase();
-      lbl.contains("Monthly")
+      lbl.contains("月上限")
+        || lbl.contains("周上限")
         || lbl.contains("Wk")
         || lower.contains("monthly")
         || lower.contains("weekly")
     });
 
     if extra_is_cap {
-      if plan_depleted && extra_depleted {
+      // A weekly or monthly cap is a second limit, not a reserve balance.
+      if plan_depleted || extra_depleted {
         return AccountQuotaEval {
           depleted: true,
           sticky_ok: false,
@@ -2064,7 +2066,7 @@ impl SessionManager {
     let mut chars = trimmed.chars();
     let head: String = chars.by_ref().take(80).collect();
     if chars.next().is_some() {
-      format!("{head}...")
+      format!("{head}…")
     } else {
       head
     }

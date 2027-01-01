@@ -175,9 +175,9 @@ pub fn parse_quota_summary(
     for item in arr {
       let title = item.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
       let cat = item.get("category").and_then(|v| v.as_i64()).unwrap_or(0);
-      if primary_item.is_none() && (title == "" || cat == 1) {
+      if primary_item.is_none() && (title == "套餐" || cat == 1) {
         primary_item = Some(item);
-      } else if extra_item.is_none() && (title == "" || (cat != 1 && !title.is_empty())) {
+      } else if extra_item.is_none() && (title == "赠送" || (cat != 1 && !title.is_empty())) {
         extra_item = Some(item);
       }
     }
@@ -240,7 +240,7 @@ pub fn parse_quota_summary(
   let end_date = first_window_end_ms(data.get("window_limit_section"))
     .or_else(|| first_window_end_ms(data.get("incentive_quota_section")))
     .and_then(format_unix_ms_date)
-    .map(|d| format!("Expires in {d}"));
+    .map(|d| format!("Expires on {d}"));
 
   let total_sum: u64 = usage_arr
     .map(|arr| {
@@ -270,21 +270,21 @@ pub fn parse_quota_summary(
   let quota_text = if exhausted {
     Some("At limit".to_string())
   } else if let Some(ref rem) = remaining_raw {
-    Some(format!(" {rem}"))
+    Some(format!("Remaining {rem}"))
   } else {
-    computed_pct.map(|p| format!(" {p}%"))
+    computed_pct.map(|p| format!("Used {p}%"))
   };
 
   let plan_value = match (primary_used_str, primary_total_str) {
-    (Some(u), Some(t)) => format!(" {u} / {t}"),
+    (Some(u), Some(t)) => format!("Used {u} / {t}"),
     _ => remaining_raw
       .as_ref()
-      .map(|r| format!(" {r}"))
+      .map(|r| format!("Remaining {r}"))
       .unwrap_or_else(|| "Normal".to_string()),
   };
 
   let extra_value = match (extra_used_str, extra_total_str) {
-    (Some(u), Some(t)) => Some(format!(" {u} / {t}")),
+    (Some(u), Some(t)) => Some(format!("Used {u} / {t}")),
     _ => None,
   };
 
@@ -2387,12 +2387,12 @@ mod tests {
       "data": {
         "current_subscription": {
           "sku_key": "doubao_personal_exp_xiaodou",
-          "display": { "short_name": "" }
+          "display": { "short_name": "免费体验" }
         },
         "quota_remaining_amount": "12,000",
         "quota_blance_usage": [
-          { "category": 1, "title": "", "total_amount": "7,200", "used_amount": "1,800", "used_percent": 25 },
-          { "category": 2, "title": "", "total_amount": "4,800", "used_amount": "0", "used_percent": 0 }
+          { "category": 1, "title": "套餐", "total_amount": "7,200", "used_amount": "1,800", "used_percent": 25 },
+          { "category": 2, "title": "赠送", "total_amount": "4,800", "used_amount": "0", "used_percent": 0 }
         ],
         "window_limit_section": {
           "usage_exhausted": false,
@@ -2404,15 +2404,15 @@ mod tests {
       }
     });
     let (qt, qp, detail) = parse_quota_summary(&sample);
-    assert_eq!(qt.as_deref(), Some(" 12,000"));
+    assert_eq!(qt.as_deref(), Some("Remaining 12,000"));
     assert_eq!(qp, Some(15));
     let d = detail.unwrap();
-    assert_eq!(d.plan_label, "");
-    assert_eq!(d.plan_value, " 1,800 / 7,200");
+    assert_eq!(d.plan_label, "免费体验");
+    assert_eq!(d.plan_value, "Used 1,800 / 7,200");
     assert_eq!(d.plan_used_percent, Some(25));
-    assert_eq!(d.extra_label.as_deref(), Some(""));
-    assert_eq!(d.extra_value.as_deref(), Some(" 0 / 4,800"));
-    assert!(d.plan_subtext.as_deref().unwrap_or("").starts_with("Expires in "));
+    assert_eq!(d.extra_label.as_deref(), Some("赠送"));
+    assert_eq!(d.extra_value.as_deref(), Some("Used 0 / 4,800"));
+    assert!(d.plan_subtext.as_deref().unwrap_or("").starts_with("Expires on "));
   }
 
   #[test]
@@ -2443,7 +2443,7 @@ mod tests {
     let user_echo = json!({
       "message": {
         "user_type": 1,
-        "content": "{\"text\":\"\"}"
+        "content": "{\"text\":\"你好\"}"
       }
     });
     assert!(!acc.push_event("FULL_MSG_NOTIFY", &user_echo.to_string()));
@@ -2457,13 +2457,13 @@ mod tests {
           "content_block": [{
             "block_id": "b1",
             "block_type": 10000,
-            "content": { "text_block": { "text": "" } }
+            "content": { "text_block": { "text": "收" } }
           }]
         }
       }]
     });
     assert!(acc.push_event("STREAM_CHUNK", &chunk1.to_string()));
-    assert_eq!(acc.combined_text(), "");
+    assert_eq!(acc.combined_text(), "收");
 
     let chunk2 = json!({
       "patch_op": [{
@@ -2473,13 +2473,13 @@ mod tests {
           "content_block": [{
             "block_id": "b1",
             "block_type": 10000,
-            "content": { "text_block": { "text": "" } }
+            "content": { "text_block": { "text": "到" } }
           }]
         }
       }]
     });
     assert!(acc.push_event("CHUNK_DELTA", &chunk2.to_string()));
-    assert_eq!(acc.combined_text(), "");
+    assert_eq!(acc.combined_text(), "收到");
 
     let full_reply = json!({
       "message": {
@@ -2487,12 +2487,12 @@ mod tests {
         "content_block": [{
           "block_id": "b1",
           "block_type": 10000,
-          "content": { "text_block": { "text": "! " } }
+          "content": { "text_block": { "text": "收到！" } }
         }]
       }
     });
     assert!(acc.push_event("FULL_MSG_NOTIFY", &full_reply.to_string()));
-    assert_eq!(acc.combined_text(), "! ");
+    assert_eq!(acc.combined_text(), "收到！");
 
     assert!(!acc.push_event("SSE_REPLY_END", "{}"));
     assert!(acc.finished);
@@ -2509,13 +2509,13 @@ mod tests {
           "content_block": [{
             "block_id": "b1",
             "block_type": 10000,
-            "content": { "text_block": { "text": "Me" } }
+            "content": { "text_block": { "text": "我" } }
           }]
         }
       }]
     });
     assert!(acc.push_event("CHUNK_DELTA", &chunk1.to_string()));
-    assert_eq!(acc.combined_text(), "Me");
+    assert_eq!(acc.combined_text(), "我");
 
     let chunk2 = json!({
       "patch_op": [{
@@ -2525,13 +2525,13 @@ mod tests {
           "content_block": [{
             "block_id": "b1",
             "block_type": 10000,
-            "content": { "text_block": { "text": ", " } }
+            "content": { "text_block": { "text": "是豆包，" } }
           }]
         }
       }]
     });
     assert!(acc.push_event("CHUNK_DELTA", &chunk2.to_string()));
-    assert_eq!(acc.combined_text(), "Me, ");
+    assert_eq!(acc.combined_text(), "我是豆包，");
 
     let chunk3 = json!({
       "patch_op": [{
@@ -2541,13 +2541,13 @@ mod tests {
           "content_block": [{
             "block_id": "b1",
             "block_type": 10000,
-            "content": { "text_block": { "text": "" } }
+            "content": { "text_block": { "text": "你好" } }
           }]
         }
       }]
     });
     assert!(acc.push_event("CHUNK_DELTA", &chunk3.to_string()));
-    assert_eq!(acc.combined_text(), "Me, ");
+    assert_eq!(acc.combined_text(), "我是豆包，你好");
 
     let snapshot_chunk = json!({
       "patch_op": [{
@@ -2557,13 +2557,13 @@ mod tests {
           "content_block": [{
             "block_id": "b1",
             "block_type": 10000,
-            "content": { "text_block": { "text": "Me, ! " } }
+            "content": { "text_block": { "text": "我是豆包，你好！" } }
           }]
         }
       }]
     });
     assert!(acc.push_event("CHUNK_DELTA", &snapshot_chunk.to_string()));
-    assert_eq!(acc.combined_text(), "Me, ! ");
+    assert_eq!(acc.combined_text(), "我是豆包，你好！");
   }
 
   #[test]
@@ -2587,7 +2587,7 @@ mod tests {
           "content_block": [{
             "block_id": "t1",
             "block_type": 10000,
-            "content": { "text_block": { "text": " IP: " } }
+            "content": { "text_block": { "text": "点击添加 IP：" } }
           }]
         }
       }]
@@ -2624,7 +2624,7 @@ mod tests {
     let combined = acc.combined_text();
     assert_eq!(
       combined,
-      " IP: \n```json\n{\"type\":\"click\",\"elementId\":\"e11\"}\n```"
+      "点击添加 IP：\n```json\n{\"type\":\"click\",\"elementId\":\"e11\"}\n```"
     );
     #[cfg(desktop)]
     {
@@ -2802,7 +2802,7 @@ mod tests {
         "content_block": [{
           "block_type": 10000,
           "block_id": "b1",
-          "content": { "text_block": { "text": "" } }
+          "content": { "text_block": { "text": "前半段内容" } }
         }]
       }
     });
@@ -2815,12 +2815,12 @@ mod tests {
           "content_block": [{
             "block_type": 10000,
             "block_id": "b1",
-            "content": { "text_block": { "text": ", " } }
+            "content": { "text_block": { "text": "，后半段补充结论" } }
           }]
         }
       }]
     });
     acc.push_event("SSE_REPLY", &patch_delta.to_string());
-    assert_eq!(acc.combined_text(), ", ");
+    assert_eq!(acc.combined_text(), "前半段内容，后半段补充结论");
   }
 }

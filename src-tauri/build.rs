@@ -277,4 +277,8 @@ fn main() {
   }
 
   tauri_build::try_build(attributes).expect("failed to run tauri-build");
+  // Let the GNU unit-test harness find the same Common Controls v6 resource as the app.
+  if std::env::var("TARGET").unwrap().ends_with("-windows-gnu") {
+    println!("cargo:rustc-link-search=native={}", std::env::var("OUT_DIR").unwrap());
+  }
 }

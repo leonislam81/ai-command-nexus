@@ -2669,7 +2669,7 @@ mod tests {
         "op": "message_update",
         "id": "a1",
         "fields": {
-          "content": ": ",
+          "content": "画好了：热带雨林",
           "isStreaming": false,
           "jobStatus": "completed",
           "attachments": [{
@@ -2699,7 +2699,7 @@ mod tests {
     );
     match res {
       Some(HarkPollDecision::Complete(txt, items)) => {
-        assert_eq!(txt, ": ");
+        assert_eq!(txt, "画好了：热带雨林");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["s3Key"], "gen/rainforest_01.png");
       }
@@ -2743,14 +2743,14 @@ mod tests {
       _ => panic!("expected Complete for attachment-only message"),
     }
 
-    // pre_poll_ok == false  expected_response_id
+    // pre_poll_ok == false 时绝不能把历史旧消息当成新回复；只匹配 expected_response_id
     let mut mixed = HashMap::new();
     mixed.insert(
       "old-msg".to_string(),
       HarkMsgState {
         id: "old-msg".to_string(),
         role: "assistant".to_string(),
-        content: "".to_string(),
+        content: "旧历史".to_string(),
         is_streaming: false,
         job_status: "completed".to_string(),
         error: None,
@@ -2779,7 +2779,7 @@ mod tests {
       HarkMsgState {
         id: "resp-new-1".to_string(),
         role: "assistant".to_string(),
-        content: "This round".to_string(),
+        content: "本轮准确回复".to_string(),
         is_streaming: false,
         job_status: "completed".to_string(),
         error: None,
@@ -2800,14 +2800,14 @@ mod tests {
       Some("resp-new-1"),
       false,
     );
-    assert!(matches!(res_match_exp, Some(HarkPollDecision::Complete(ref t, _)) if t == "This round"));
+    assert!(matches!(res_match_exp, Some(HarkPollDecision::Complete(ref t, _)) if t == "本轮准确回复"));
 
     mixed.insert(
       "aaa-followup-2".to_string(),
       HarkMsgState {
         id: "aaa-followup-2".to_string(),
         role: "assistant".to_string(),
-        content: "".to_string(),
+        content: "第二段工具结论".to_string(),
         is_streaming: false,
         job_status: "completed".to_string(),
         error: None,
@@ -2829,7 +2829,7 @@ mod tests {
       false,
     );
     assert!(
-      matches!(res_multi, Some(HarkPollDecision::Complete(ref t, _)) if t == "This round\n\n")
+      matches!(res_multi, Some(HarkPollDecision::Complete(ref t, _)) if t == "本轮准确回复\n\n第二段工具结论")
     );
   }
 }

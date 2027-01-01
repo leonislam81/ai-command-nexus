@@ -171,7 +171,7 @@ pub fn split_text_chunks(text: &str, max_chars: usize, max_chunks: usize) -> Vec
       break;
     }
     if chunks.len() + 1 == cap {
-      let suffix = "\n...(, Headquarter)";
+      let suffix = "\n... (Truncated in Orvian)";
       let take_len = limit.saturating_sub(suffix.chars().count()).max(80);
       let mut s: String = chars[idx..(idx + take_len).min(chars.len())]
         .iter()
@@ -837,10 +837,10 @@ pub enum ImCommand {
 
 pub fn parse_workflow_mode_arg(raw: &str) -> Option<GroupWorkflowMode> {
   match raw.trim().to_ascii_lowercase().as_str() {
-    "1" | "Parallel" | "" | "" | "parallel" => Some(GroupWorkflowMode::Parallel),
-    "2" | "Review" | "Review" | "review" => Some(GroupWorkflowMode::Review),
-    "3" | "Relay" | "" | "aiRelay" | "a2a" | "relay" => Some(GroupWorkflowMode::A2aRelay),
-    "4" | "Commander" | "" | "Commander" | "commander" => Some(GroupWorkflowMode::Commander),
+    "1" | "并行" | "并发" | "并发问答" | "parallel" => Some(GroupWorkflowMode::Parallel),
+    "2" | "评审" | "协作评审" | "review" => Some(GroupWorkflowMode::Review),
+    "3" | "接力" | "互传" | "ai互传接力" | "a2a" | "airelay" | "relay" => Some(GroupWorkflowMode::A2aRelay),
+    "4" | "指挥官" | "统筹" | "指挥官统筹" | "commander" => Some(GroupWorkflowMode::Commander),
     _ => None,
   }
 }
@@ -876,7 +876,7 @@ pub fn resolve_im_group_mentions(
     let rest = &content[after_start..];
     let tok_len = rest
       .find(|c: char| {
-        c.is_whitespace() || matches!(c, ',' | ',' | '.' | ':' | ':' | ';' | ';' | '@' | '＠')
+        c.is_whitespace() || matches!(c, ',' | '，' | '.' | '。' | ':' | '：' | ';' | '；' | '।' | '@' | '＠')
       })
       .unwrap_or(rest.len());
     let token = rest[..tok_len].trim();
@@ -886,7 +886,7 @@ pub fn resolve_im_group_mentions(
     let token_l = token.to_ascii_lowercase();
     if matches!(
       token_l.as_str(),
-      "" | "All members" | "" | "all"
+      "全体" | "全体成员" | "所有人" | "all" | "সবাই"
     ) {
       return (true, Vec::new());
     }
@@ -2172,7 +2172,7 @@ mod tests {
           "message_type": 1,
           "context_token": "ct1",
           "item_list": [
-            { "type": 1, "text_item": { "text": "Me" } }
+            { "type": 1, "text_item": { "text": "帮我总结今日热点" } }
           ]
         },
         {
@@ -2180,48 +2180,48 @@ mod tests {
           "client_id": "c101",
           "message_type": 1,
           "context_token": "ct2",
-          "content": ""
+          "content": "备选正文"
         }
       ]
     });
-    let parsed = parse_wechat_inbound_msgs("ch1", "", &payload);
+    let parsed = parse_wechat_inbound_msgs("ch1", "微信", &payload);
     assert_eq!(parsed.len(), 2);
     assert_eq!(parsed[0].0, "c100");
     assert_eq!(parsed[0].1.sender_id, "o9cq809L_user@im.wechat");
     assert_eq!(parsed[0].1.reply_token, "ct1");
-    assert_eq!(parsed[0].1.text, "Me");
-    assert_eq!(parsed[1].1.text, "");
+    assert_eq!(parsed[0].1.text, "帮我总结今日热点");
+    assert_eq!(parsed[1].1.text, "备选正文");
 
-    let send_body = build_wechat_send_payload("u1", "ct1", "");
+    let send_body = build_wechat_send_payload("u1", "ct1", "回复内容");
     assert_eq!(send_body["msg"]["to_user_id"], "u1");
     assert_eq!(send_body["msg"]["context_token"], "ct1");
-    assert_eq!(send_body["msg"]["item_list"][0]["text_item"]["text"], "");
+    assert_eq!(send_body["msg"]["item_list"][0]["text_item"]["text"], "回复内容");
   }
 
   #[test]
   fn parse_qq_dispatch_handles_c2c_and_group_at() {
     let c2c = json!({
       "id": "m_c2c",
-      "content": " QQ",
+      "content": "你好 QQ",
       "author": { "user_openid": "USER_OPENID_1" }
     });
     let m1 = parse_qq_dispatch_event("q1", "QQ", "C2C_MESSAGE_CREATE", &c2c).unwrap();
     assert!(!m1.is_group_peer);
     assert_eq!(m1.peer_id, "USER_OPENID_1");
     assert_eq!(m1.reply_token, "m_c2c");
-    assert_eq!(m1.text, " QQ");
+    assert_eq!(m1.text, "你好 QQ");
 
     let grp = json!({
       "id": "m_grp",
       "group_openid": "GRP_OPENID_9",
-      "content": "<@!102870204>  @Muse Me",
+      "content": "<@!102870204>  @Muse 帮我看下日志",
       "author": { "member_openid": "MEM_7" }
     });
     let m2 = parse_qq_dispatch_event("q1", "QQ", "GROUP_AT_MESSAGE_CREATE", &grp).unwrap();
     assert!(m2.is_group_peer);
     assert_eq!(m2.peer_id, "GRP_OPENID_9");
     assert_eq!(m2.sender_id, "MEM_7");
-    assert_eq!(m2.text, "@Muse Me");
+    assert_eq!(m2.text, "@Muse 帮我看下日志");
   }
 
   #[test]
@@ -2233,15 +2233,15 @@ mod tests {
     cfg.allow_all_senders = true;
     assert!(is_sender_allowed(&cfg, "stranger"));
 
-    let stripped = strip_note_action_blocks("Done. \n```note_action\n{\"action\":\"create\"}\n```\n");
+    let stripped = strip_note_action_blocks("完成结论。\n```note_action\n{\"action\":\"create\"}\n```\n补充说明");
     assert!(!stripped.contains("note_action"));
-    assert!(stripped.contains("Done. "));
-    assert!(stripped.contains(""));
+    assert!(stripped.contains("完成结论。"));
+    assert!(stripped.contains("补充说明"));
 
-    let long_txt: String = "\n".repeat(650);
+    let long_txt: String = "段落\n".repeat(650);
     let chunks = split_text_chunks(&long_txt, 500, 3);
     assert_eq!(chunks.len(), 3);
-    assert!(chunks.last().unwrap().contains(""));
+    assert!(chunks.last().unwrap().contains("Truncated in Orvian"));
 
     assert!(matches!(parse_im_command("/help"), Some(ImCommand::Help)));
     assert!(matches!(parse_im_command("／help"), Some(ImCommand::Help)));
@@ -2250,32 +2250,34 @@ mod tests {
     assert!(matches!(parse_im_command("/group"), Some(ImCommand::ListGroups)));
     assert!(matches!(parse_im_command("/groups"), Some(ImCommand::ListGroups)));
     assert!(matches!(parse_im_command("/accounts"), Some(ImCommand::ListAccounts)));
-    match parse_im_command("/mode Commander") {
+    match parse_im_command("/mode 指挥官") {
       Some(ImCommand::Mode(m)) => assert_eq!(parse_workflow_mode_arg(&m), Some(GroupWorkflowMode::Commander)),
       _ => panic!("expected /mode"),
     }
+    assert_eq!(parse_workflow_mode_arg("  "), None);
+    assert_eq!(parse_workflow_mode_arg("Commander"), Some(GroupWorkflowMode::Commander));
     assert_eq!(parse_workflow_mode_arg("2"), Some(GroupWorkflowMode::Review));
     match parse_im_command("/commander 1") {
       Some(ImCommand::Commander(c)) => assert_eq!(c, "1"),
       _ => panic!("expected /commander"),
     }
-    match parse_im_command("/group G") {
-      Some(ImCommand::UseGroup(k)) => assert_eq!(k, "G"),
+    match parse_im_command("/group 研发群") {
+      Some(ImCommand::UseGroup(k)) => assert_eq!(k, "研发群"),
       _ => panic!("expected /group use"),
     }
     match parse_im_command("/chat muse") {
       Some(ImCommand::UseAccount(k)) => assert_eq!(k, "muse"),
       _ => panic!("expected /chat use"),
     }
-    match parse_im_command("/use G") {
-      Some(ImCommand::UseTarget(k)) => assert_eq!(k, "G"),
+    match parse_im_command("/use 研发群") {
+      Some(ImCommand::UseTarget(k)) => assert_eq!(k, "研发群"),
       _ => panic!("expected /use"),
     }
     match parse_im_command("/unknowncmd") {
       Some(ImCommand::Unknown(c)) => assert_eq!(c, "/unknowncmd"),
       _ => panic!("expected unknown slash command to be intercepted"),
     }
-    assert!(parse_im_command("").is_none());
+    assert!(parse_im_command("普通问题").is_none());
 
     let k1 = AccountKey {
       provider_id: crate::providers::ProviderId::muse(),
@@ -2292,11 +2294,14 @@ mod tests {
     let members = vec![
       (1, k1.clone(), "Muse".to_string(), "brave@gmail.com".to_string(), true, true),
       (2, k2.clone(), "Hark".to_string(), "user@example.com".to_string(), false, true),
-      (3, k3.clone(), "Cue".to_string(), "cue".to_string(), false, true),
+      (3, k3.clone(), "Cue".to_string(), "cue主号".to_string(), false, true),
     ];
-    assert_eq!(resolve_im_group_mentions("@1 @3 ", &members), (false, vec![k1.clone(), k3.clone()]));
-    assert_eq!(resolve_im_group_mentions("@muse @cue ", &members), (false, vec![k1, k3]));
-    assert_eq!(resolve_im_group_mentions("@ ", &members), (true, vec![]));
-    assert_eq!(resolve_im_group_mentions(" test@muse.com", &members), (false, vec![]));
+    assert_eq!(resolve_im_group_mentions("@1 @3 请回答", &members), (false, vec![k1.clone(), k3.clone()]));
+    assert_eq!(resolve_im_group_mentions("@muse @cue 对比", &members), (false, vec![k1, k3]));
+    assert_eq!(resolve_im_group_mentions("＠ALL: status", &members), (true, vec![]));
+    assert_eq!(resolve_im_group_mentions("@সবাই।", &members), (true, vec![]));
+    assert_eq!(resolve_im_group_mentions("@allison", &members), (false, vec![]));
+    assert_eq!(resolve_im_group_mentions("@全体 讨论一下", &members), (true, vec![]));
+    assert_eq!(resolve_im_group_mentions("联系 test@muse.com", &members), (false, vec![]));
   }
 }

@@ -21,7 +21,7 @@ fn clip_with_notice(text: &str, max_chars: usize) -> String {
     return trimmed.to_string();
   }
   let head: String = trimmed.chars().take(max_chars).collect();
-  format!("{head}\n...(,  {total} )")
+  format!("{head}\n... (Truncated from {total} characters)")
 }
 
 fn file_ext_lower(name: &str) -> String {
@@ -874,7 +874,7 @@ mod tests {
 </Relationships>"#;
     let workbook = r#"<?xml version="1.0" encoding="UTF-8"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <sheets><sheet name="" sheetId="1" r:id="rId1"/></sheets>
+  <sheets><sheet name="销售表" sheetId="1" r:id="rId1"/></sheets>
 </workbook>"#;
     let wb_rels = r#"<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -883,14 +883,14 @@ mod tests {
 </Relationships>"#;
     let shared_strings = r#"<?xml version="1.0" encoding="UTF-8"?>
 <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="2" uniqueCount="2">
-  <si><t></t></si>
-  <si><t></t></si>
+  <si><t>产品</t></si>
+  <si><t>销量</t></si>
 </sst>"#;
     let sheet1 = r#"<?xml version="1.0" encoding="UTF-8"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetData>
     <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>
-    <row r="2"><c r="A2" t="inlineStr"><is><t>Headquarter</t></is></c><c r="B2"><v>42</v></c></row>
+    <row r="2"><c r="A2" t="inlineStr"><is><t>AccountHub</t></is></c><c r="B2"><v>42</v></c></row>
   </sheetData>
 </worksheet>"#;
     let bytes = build_zip_bytes(&[
@@ -910,14 +910,14 @@ mod tests {
       extracted_text: None,
     };
     let extracted = extract_attachment_text(&att).expect("extract xlsx");
-    assert!(extracted.contains("### Sheet: "));
-    assert!(extracted.contains("|  |  |"));
-    assert!(extracted.contains("| Headquarter | 42 |"));
+    assert!(extracted.contains("### Sheet: 销售表"));
+    assert!(extracted.contains("| 产品 | 销量 |"));
+    assert!(extracted.contains("| AccountHub | 42 |"));
   }
 
   #[test]
   fn prefers_pre_extracted_text_and_clips_long_docs() {
-    let long_txt = "".repeat(MAX_CHARS_PER_DOC + 50);
+    let long_txt = "字".repeat(MAX_CHARS_PER_DOC + 50);
     let att = DirectUploadAttachment {
       name: "report.pdf".to_string(),
       mime_type: "application/pdf".to_string(),
@@ -927,7 +927,7 @@ mod tests {
       extracted_text: Some(long_txt),
     };
     let res = extract_attachment_text(&att).expect("prefer extracted_text");
-    assert!(res.contains(""));
+    assert!(res.contains(&format!("Truncated from {} characters", MAX_CHARS_PER_DOC + 50)));
   }
 
   #[test]

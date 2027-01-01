@@ -247,8 +247,9 @@ impl SessionManager {
         .chars()
         .next()
         .and_then(|c| match c {
-          '\'' => Some(('\'','\'')),
-          '\'' => Some(('\'','\'')),
+          '\'' => Some(('\'', '\'')),
+          '「' => Some(('「', '」')),
+          '『' => Some(('『', '』')),
           _ => None,
         })
       {
@@ -257,8 +258,9 @@ impl SessionManager {
           let inner = &after[open_len..open_len + close_rel];
           if !inner.is_empty() && inner.chars().count() <= 80 && !inner.contains('\n') {
             if inner == "All members"
-              || inner == ""
-              || inner == ""
+              || inner == "全体成员"
+              || inner == "全体"
+              || inner == "所有人"
               || inner.eq_ignore_ascii_case("all")
             {
               return (true, Vec::new());
@@ -275,7 +277,9 @@ impl SessionManager {
           }
         }
       }
-      if after.starts_with("All members")
+      if after.starts_with("All members") || after.starts_with("全体成员")
+        || after.starts_with("全体")
+        || after.starts_with("所有人")
       {
         return (true, Vec::new());
       }
@@ -348,8 +352,9 @@ impl SessionManager {
         .chars()
         .next()
         .and_then(|c| match c {
-          '\'' => Some(('\'','\'')),
-          '\'' => Some(('\'','\'')),
+          '\'' => Some(('\'', '\'')),
+          '「' => Some(('「', '」')),
+          '『' => Some(('『', '』')),
           _ => None,
         })
       {
@@ -358,8 +363,9 @@ impl SessionManager {
           let inner = &after[open_len..open_len + close_rel];
           if !inner.is_empty() && inner.chars().count() <= 80 && !inner.contains('\n') {
             let is_known = inner == "All members"
-              || inner == ""
-              || inner == ""
+              || inner == "全体成员"
+              || inner == "所有人"
+              || inner == "全体"
               || inner.eq_ignore_ascii_case("all")
               || sorted_aliases.iter().any(|alias| inner.eq_ignore_ascii_case(alias));
             if is_known {
@@ -369,7 +375,7 @@ impl SessionManager {
         }
       }
       if matched_len.is_none() {
-        for kw in ["All members"] {
+        for kw in ["All members", "全体成员", "所有人", "全体"] {
           if after.starts_with(kw) {
             matched_len = Some(kw.len());
             break;
@@ -411,7 +417,7 @@ impl SessionManager {
       if let Some(m_len) = matched_len {
         cursor += 1 + m_len;
         while let Some(sep) = content[cursor..].chars().next() {
-          if sep == ' ' || sep == '\t' || sep == ',' {
+          if sep == ' ' || sep == '\t' || sep == '、' {
             cursor += sep.len_utf8();
           } else {
             break;
@@ -425,7 +431,7 @@ impl SessionManager {
 
     let cleaned = out
       .trim_start_matches(|c: char| {
-        c.is_whitespace() || matches!(c, ',' | ',' | ',' | ':' | ':')
+        c.is_whitespace() || matches!(c, '，' | ',' | '、' | '：' | ':')
       })
       .trim()
       .to_string();
@@ -3791,12 +3797,12 @@ impl SessionManager {
       return None;
     }
     for prefix in [
-      "MeAccountAssistant, ",
-      "MeAccountAssistant,",
-      "MeAccountAssistant. ",
-      "Group chatAccountMe, ",
-      "Group chatAccountMe, ",
-      "Group chatAccountMe. ",
+      "我不和其他账号的助手一起协作分工，但",
+      "我不和其他账号的助手一起协作分工,",
+      "我不和其他账号的助手一起协作分工。",
+      "群聊里替某个账号发言我做不了，不过",
+      "群聊里替某个账号发言我做不了，",
+      "群聊里替某个账号发言我做不了。",
     ] {
       if let Some(rest) = s.strip_prefix(prefix) {
         s = rest.trim();
@@ -3805,7 +3811,10 @@ impl SessionManager {
     if s.is_empty() {
       return None;
     }
-    if s.contains("Group chatCommander") || s.contains("Group chatCommanderModel") {
+    if s.contains("不能当别的应用里的群聊指挥官") || s.contains("群聊指挥官或背后的模型") {
+      return None;
+    }
+    if s.contains("2项预定任务") && s.contains("查看所有预定任务") {
       return None;
     }
     let lines: Vec<&str> = s.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
@@ -3818,25 +3827,27 @@ impl SessionManager {
           *l,
           "Muse"
             | "Hark"
-            | ""
-            | ""
-            | ""
-            | ""
-            | "Send"
-            | "Send"
-            | ""
-            | ""
+            | "空闲中"
+            | "已连接"
+            | "连接中"
+            | "正在连接"
+            | "仍在发送中"
+            | "发送中"
+            | "努力工作中"
+            | "工作中"
+            | "努力思考中"
+            | "正在思考"
+            | "思考中"
+            | "正在搜索"
+            | "正在搜索网页"
+            | "正在联网搜索"
+            | "搜索中"
+            | "检索中"
+            | "正在检索"
+            | "加载中"
+            | "待命中"
             | "Thinking"
-            | ""
-            | "Thinking"
-            | ""
-            | "Web"
-            | ""
-            | ""
-            | ""
-            | ""
-            | ""
-            | ""
+            | "Sending"
             | "Researching channels"
         ) || l.starts_with("Searching for ")
           || l.starts_with("Researching ")
@@ -3856,6 +3867,7 @@ impl SessionManager {
       let t = line.trim();
       if let Some(inner) = t
         .strip_prefix("[This round")
+        .or_else(|| t.strip_prefix("[本轮结论汇总"))
         .and_then(|s| s.strip_suffix(']'))
       {
         idx = 0;
@@ -3863,7 +3875,7 @@ impl SessionManager {
         out_lines.push(if topic.is_empty() {
           "Existing conclusion".to_string()
         } else {
-          format!("Existing conclusion(: {topic})")
+          format!("Existing conclusion (topic: {topic})")
         });
         continue;
       }
@@ -3884,24 +3896,24 @@ impl SessionManager {
   #[cfg_attr(not(desktop), allow(dead_code))]
   pub(super) fn clean_extracted_reply_text(raw: &str) -> String {
     const SPEAKERS: [&str; 6] = ["Gemini", "ChatGPT", "Claude", "DeepSeek", "Grok", "Kimi"];
-    const VERBS: [&str; 3] = ["said", "says", ""];
+    const VERBS: [&str; 3] = ["说", "said", "says"];
 
     let mut s = raw.trim();
     loop {
       let mut stripped = None;
       'outer: for sp in SPEAKERS {
         if let Some(after_sp) = Self::starts_with_ignore_case(s, sp).map(|len| &s[len..]) {
-          let after_sp_ws = after_sp.trim_start_matches([' ','\t']);
+          let after_sp_ws = after_sp.trim_start_matches([' ', '\t']);
           for verb in VERBS {
             if let Some(v_len) = Self::starts_with_ignore_case(after_sp_ws, verb) {
               let tail = &after_sp_ws[v_len..];
-              let tail_ws = tail.trim_start_matches([' ','\t']);
+              let tail_ws = tail.trim_start_matches([' ', '\t']);
               if tail_ws.is_empty() {
                 return String::new();
               }
               if let Some(after_colon) = tail_ws
                 .strip_prefix(':')
-                .or_else(|| tail_ws.strip_prefix(':'))
+                .or_else(|| tail_ws.strip_prefix('：'))
               {
                 stripped = Some(after_colon.trim_start());
                 break 'outer;
@@ -3926,42 +3938,44 @@ impl SessionManager {
   pub(super) fn adapt_question_for_hark(raw: &str) -> String {
     let mut s = raw.trim().to_string();
     for (pat, rep) in [
-      ("G", ""),
-      ("G", ""),
-      ("G", ""),
-      ("", ""),
-      ("", ""),
-      ("", ""),
-      ("", ""),
-      ("Members", ""),
-      ("Assistant", ""),
-      ("", ""),
-      ("", ""),
-      ("", ""),
-      ("", ""),
+      ("群里的各位", "你"),
+      ("群里各位", "你"),
+      ("群里大家", "你"),
+      ("各位好", "你好"),
+      ("大家好", "你好"),
+      ("请各位", "请你"),
+      ("请大家", "请你"),
+      ("各位成员", "你"),
+      ("各位助手", "你"),
+      ("你们分别", "请你"),
+      ("你们各自", "请你"),
+      ("你们几个", "你"),
+      ("你们", "你"),
     ] {
       s = s.replace(pat, rep);
     }
 
     for action in [
-      "Me"] {
-      s = s.replace(&format!("{action}"), &format!("{action}"));
-      s = s.replace(&format!("{action}"), &format!("{action}"));
+      "觉得", "怎么", "看看", "看下", "看", "帮忙", "帮我", "帮", "来", "说说", "说下", "说",
+      "回答", "回复", "回", "能否", "能", "可以", "一起", "各自", "都", "有", "给",
+    ] {
+      s = s.replace(&format!("各位{action}"), &format!("你{action}"));
+      s = s.replace(&format!("大家{action}"), &format!("你{action}"));
     }
 
     for prefix in [
-      ", ",
-      ",",
-      ": ",
-      ":",
-      ", ",
-      " ",
-      ", ",
-      ",",
-      ": ",
-      ":",
-      ", ",
-      " ",
+      "各位，",
+      "各位,",
+      "各位：",
+      "各位:",
+      "各位、",
+      "各位 ",
+      "大家，",
+      "大家,",
+      "大家：",
+      "大家:",
+      "大家、",
+      "大家 ",
     ] {
       if let Some(rest) = s.strip_prefix(prefix) {
         let rest_trim = rest.trim();
@@ -3986,14 +4000,14 @@ impl SessionManager {
     for line in base.lines() {
       let t = line.trim();
       if t == "Existing conclusion" {
-        out_lines.push(": ".to_string());
+        out_lines.push("Background:".to_string());
         continue;
       }
       if let Some(inner) = t
-        .strip_prefix("Existing conclusion(: ")
+        .strip_prefix("Existing conclusion (topic: ")
         .and_then(|s| s.strip_suffix(')'))
       {
-        out_lines.push(format!("({inner}): "));
+        out_lines.push(format!("Background ({inner}):"));
         continue;
       }
       if let Some(rest) = t.strip_prefix("- ") {
@@ -4185,9 +4199,9 @@ impl SessionManager {
         Self::format_safe_speaker_label(&raw_speaker, qm.sender.as_ref())
       };
       Some(if is_hark {
-        format!("Insert({speaker}): \n{text}")
+        format!("Quoted message ({speaker}):\n{text}")
       } else {
-        format!("[InsertMessages({speaker})]\n{text}")
+        format!("[Quoted message ({speaker})]\n{text}")
       })
     });
 
@@ -4237,9 +4251,9 @@ impl SessionManager {
             seen_speakers.insert(base_mk);
             mentioned_msg_ids.insert(latest.id.clone());
             mentioned_blocks.push(if is_hark {
-              format!("{safe_alias} : \n{full_text}")
+              format!("Latest reply from {safe_alias}:\n{full_text}")
             } else {
-              format!("[Members'{safe_alias}'Recent]\n{full_text}")
+              format!("[Latest reply from {safe_alias}]\n{full_text}")
             });
           }
         }
@@ -4284,17 +4298,17 @@ impl SessionManager {
             let peers_joined = peer_labels.join(", ");
             if is_hark {
               sys_sections.push(format!(
-                "'{topic}'(: {peers_joined}), . "
+                "Discussion: {topic}. Other participants: {peers_joined}."
               ));
             } else {
               sys_sections.push(format!(
-                "[] Theme: {topic}; : {peers_joined}(). "
+                "[Discussion] Topic: {topic}. Other participants: {peers_joined}."
               ));
             }
           }
         }
         if let Some(role) = my_role {
-          sys_sections.push(format!("'{role}'. "));
+          sys_sections.push(format!("Focus on this role: {role}."));
         }
         if let Some(wn) = my_work_note {
           sys_sections.push(format!("[Note]\n{wn}"));
@@ -4308,12 +4322,12 @@ impl SessionManager {
           } else {
             Self::sanitize_shared_context_for_prompt(&group.shared_context)
           };
-          sys_sections.push(format!(": \n{ctx_snip}"));
+          sys_sections.push(format!("Background:\n{ctx_snip}"));
         }
         if !enabled_skills.is_empty() {
           let skill_lines = format_skill_lines(4000);
           if !skill_lines.is_empty() {
-            sys_sections.push(format!(": \n{}", skill_lines.join("\n")));
+            sys_sections.push(format!("Requirements:\n{}", skill_lines.join("\n")));
           }
         }
       }
@@ -4365,9 +4379,9 @@ impl SessionManager {
           .collect::<Vec<_>>();
         if !delta_lines.is_empty() {
           let header = if is_hark {
-            "GMembersRecent: "
+            "Recent replies from other participants:"
           } else {
-            "[Members]"
+            "[Recent replies from other participants]"
           };
           user_sections.push(format!("{header}\n{}", delta_lines.join("\n")));
         }
@@ -4383,7 +4397,7 @@ impl SessionManager {
         ));
       }
 
-      user_sections.push(format!(": \n{clean_question}"));
+      user_sections.push(format!("Question:\n{clean_question}"));
       let system_section = sys_sections.join("\n\n");
       let user_section = user_sections.join("\n\n");
       let full_prompt = if system_section.is_empty() {
@@ -4414,7 +4428,7 @@ impl SessionManager {
             if snip.is_empty() {
               None
             } else {
-              Some((&m.id, format!("- : {snip}")))
+              Some((&m.id, format!("- User: {snip}")))
             }
           } else {
             let snip = Self::sanitize_history_assistant_text_with_limit(&m.content, 400)?;
@@ -4468,10 +4482,10 @@ impl SessionManager {
     if needs_full_sync {
       if let Some(role) = my_role {
         if is_commander_stage && is_hark {
-          sys_sections.push(format!("'{role}'. "));
+          sys_sections.push(format!("Focus on this role: {role}."));
         } else {
           sys_sections.push(format!(
-            "[]\n'{role}'. "
+            "[Role]\n{role}"
           ));
         }
       }
@@ -4488,18 +4502,18 @@ impl SessionManager {
           Self::sanitize_shared_context_for_prompt(&group.shared_context)
         };
         if is_commander_stage && is_hark {
-          sys_sections.push(format!(": \n{ctx_snip}"));
+          sys_sections.push(format!("Background:\n{ctx_snip}"));
         } else {
-          sys_sections.push(format!("[]\n{ctx_snip}"));
+          sys_sections.push(format!("[Background]\n{ctx_snip}"));
         }
       }
       if !enabled_skills.is_empty() {
         let skill_lines = format_skill_lines(4000);
         if !skill_lines.is_empty() {
           if is_commander_stage && is_hark {
-            sys_sections.push(format!(": \n{}", skill_lines.join("\n")));
+            sys_sections.push(format!("Requirements:\n{}", skill_lines.join("\n")));
           } else {
-            sys_sections.push(format!("[]\n{}", skill_lines.join("\n")));
+            sys_sections.push(format!("[Requirements]\n{}", skill_lines.join("\n")));
           }
         }
       }
@@ -4509,7 +4523,7 @@ impl SessionManager {
 
     if !is_commander_stage {
       if let Some(stage_inst) = stage_clean {
-        sys_sections.push(format!("[]\n{stage_inst}"));
+        sys_sections.push(format!("[Stage instructions]\n{stage_inst}"));
       }
     }
     let include_note_section = !is_commander_stage || !(is_hark || hop_depth == 0);
@@ -4539,11 +4553,11 @@ impl SessionManager {
           .collect::<Vec<_>>()
           .join("\n");
         if is_commander_stage && is_hark {
-          user_sections.push(format!(": \n{history}"));
+          user_sections.push(format!("Previous replies:\n{history}"));
         } else if is_hark {
-          user_sections.push(format!(": \n{history}"));
+          user_sections.push(format!("Previous replies:\n{history}"));
         } else {
-          user_sections.push(format!("[]\n{history}"));
+          user_sections.push(format!("[History]\n{history}"));
         }
       }
     }
@@ -4565,7 +4579,7 @@ impl SessionManager {
         .join(", ");
       if !other_names.is_empty() {
         let instruction = format!(
-          "RelayMembers,  @(: {other_names}, Members); Done//,  `: Path`; : , /,  @ , '@Me'. "
+          "Mention a teammate by their exact tag only if a handoff is needed. Available tags: {other_names}. Include the task and any relevant output paths. Otherwise answer directly."
         );
         user_sections.push(if is_hark { instruction } else { format!("[Relay]\n{instruction}") });
       }
@@ -4587,7 +4601,7 @@ impl SessionManager {
       }
 
       user_sections.push(format!(
-        "[]\n{}\n('', )",
+        "[Question]\n{}",
         clean_question
       ));
     }
@@ -4625,9 +4639,15 @@ mod tests {
       &hark_key,
       "muse://session/abc123"
     ));
-    assert!(SessionManager::is_valid_group_thread_binding_url(
+    // Unregistered providers cannot bypass the navigation allowlist.
+    assert!(!SessionManager::is_valid_group_thread_binding_url(
       &hark_key,
       "https://app.hark.com/chat/conv-1"
     ));
+    let gemini = AccountKey { provider_id: ProviderId::gemini(), uuid: "u-gemini".into() };
+    let provider = resolve_provider(&gemini.provider_id).unwrap();
+    let thread = format!("{}app/conv-1", provider.info.entry_url);
+    assert!(SessionManager::is_valid_group_thread_binding_url(&gemini, &thread));
+    assert!(!SessionManager::is_valid_group_thread_binding_url(&gemini, "muse://session/abc123"));
   }
 }

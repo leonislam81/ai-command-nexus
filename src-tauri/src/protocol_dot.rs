@@ -4302,13 +4302,13 @@ mod tests {
                   {
                     "userMessage": {
                       "id": "u1",
-                      "content": { "values": [ { "text": { "text": " Dot" } } ] }
+                      "content": { "values": [ { "text": { "text": "你好 Dot" } } ] }
                     }
                   },
                   {
                     "agentMessage": {
                       "id": "a1",
-                      "text": "! Me ChatGPT Dot. "
+                      "text": "你好！我是 ChatGPT Dot。"
                     }
                   }
                 ]
@@ -4321,9 +4321,9 @@ mod tests {
     let msgs = parse_read_thread_messages(&raw);
     assert_eq!(msgs.len(), 2);
     assert_eq!(msgs[0].role, "user");
-    assert_eq!(msgs[0].content, " Dot");
+    assert_eq!(msgs[0].content, "你好 Dot");
     assert_eq!(msgs[1].role, "assistant");
-    assert_eq!(msgs[1].content, "! Me ChatGPT Dot. ");
+    assert_eq!(msgs[1].content, "你好！我是 ChatGPT Dot。");
   }
 
   #[test]
@@ -4455,20 +4455,20 @@ mod tests {
       serde_json::json!({
         "id": "msg_old",
         "role": "assistant",
-        "content": { "text": "" }
+        "content": { "text": "旧回复" }
       }),
       serde_json::json!({
         "id": "msg_user",
         "role": "user",
         "account_user_id": "au_user",
         "request_id": "req_1",
-        "content": { "text": "" }
+        "content": { "text": "你是谁" }
       }),
       serde_json::json!({
         "id": "msg_dot_deleted",
         "deleted_at": "2026-12-04T00:00:00Z",
         "role": "assistant",
-        "content": { "text": "Delete" }
+        "content": { "text": "已删除" }
       }),
       serde_json::json!({
         "id": "msg_dot_1",
@@ -4477,33 +4477,33 @@ mod tests {
           {
             "author": { "role": "assistant" },
             "channel": "analysis",
-            "content": { "content_type": "text", "parts": [""] }
+            "content": { "content_type": "text", "parts": ["内部思考"] }
           },
           {
             "author": { "role": "assistant" },
             "metadata": { "is_hidden": true },
-            "content": { "content_type": "text", "parts": [""] }
+            "content": { "content_type": "text", "parts": ["隐藏内容"] }
           },
           {
             "author": { "role": "assistant" },
-            "content": { "content_type": "text", "parts": [", Me dot! "] }
+            "content": { "content_type": "text", "parts": ["你好，我是 dot！"] }
           }
         ]
       }),
       serde_json::json!({
         "id": "msg_dot_2",
         "account_user_id": "au_dot",
-        "content": { "text": "? " }
+        "content": { "text": "有什么可以帮你的？" }
       }),
     ];
 
     let snap = extract_room_dot_reply(&items, Some("msg_user"), "req_1", &dot_uids, &baseline);
-    assert_eq!(snap.text, ", Me dot! \n\n? ");
+    assert_eq!(snap.text, "你好，我是 dot！\n\n有什么可以帮你的？");
     assert!(!snap.in_progress);
 
     // Without msg_user present in list, baseline prevents old message leakage
     let snap2 = extract_room_dot_reply(&items, Some("msg_missing"), "req_1", &dot_uids, &baseline);
-    assert_eq!(snap2.text, ", Me dot! \n\n? ");
+    assert_eq!(snap2.text, "你好，我是 dot！\n\n有什么可以帮你的？");
     assert_eq!(snap2.messages.len(), 2);
     assert_eq!(snap2.messages[0].id, "msg_dot_1");
     assert_eq!(snap2.messages[1].id, "msg_dot_2");
@@ -4514,14 +4514,14 @@ mod tests {
         "created_at": "2026-12-10T07:01:03Z",
         "account_user_id": "au_dot",
         "generation": { "status": "running" },
-        "content": { "text": "Messages" }
+        "content": { "text": "第二条总结消息" }
       }),
       serde_json::json!({
         "id": "msg_dot_1",
         "created_at": "2026-12-10T07:01:02Z",
         "account_user_id": "au_dot",
         "generation": { "status": "completed" },
-        "content": { "text": "Messages" }
+        "content": { "text": "第一条回复消息" }
       }),
       serde_json::json!({
         "id": "msg_user",
@@ -4529,7 +4529,7 @@ mod tests {
         "role": "user",
         "account_user_id": "au_user",
         "request_id": "req_desc",
-        "content": { "text": "" }
+        "content": { "text": "请分段回复" }
       }),
     ];
     let snap_desc = extract_room_dot_reply(
@@ -4539,22 +4539,22 @@ mod tests {
       &dot_uids,
       &baseline,
     );
-    assert_eq!(snap_desc.text, "Messages\n\nMessages");
+    assert_eq!(snap_desc.text, "第一条回复消息\n\n第二条总结消息");
     assert!(snap_desc.in_progress);
     assert_eq!(snap_desc.messages.len(), 2);
     assert_eq!(snap_desc.messages[0].id, "msg_dot_1");
     assert_eq!(snap_desc.messages[1].id, "msg_dot_2");
 
     let asb_multi = assemble_asb_turn_text(
-      &["Done".to_string(), "Done".to_string()],
-      "",
+      &["第一段已完成回复".to_string(), "第二段已完成回复".to_string()],
+      "第三段流式内容",
     );
     assert_eq!(
       asb_multi,
-      "Done\n\nDone\n\n"
+      "第一段已完成回复\n\n第二段已完成回复\n\n第三段流式内容"
     );
-    let asb_dedup = assemble_asb_turn_text(&["Done".to_string()], "Done");
-    assert_eq!(asb_dedup, "Done");
+    let asb_dedup = assemble_asb_turn_text(&["同一段已完成".to_string()], "同一段已完成");
+    assert_eq!(asb_dedup, "同一段已完成");
   }
 
   #[test]
@@ -4824,20 +4824,20 @@ mod tests {
         "role": "user",
         "account_user_id": "au_user",
         "request_id": "req_img",
-        "content": { "text": "Image" }
+        "content": { "text": "画两张赛博雨夜图片" }
       }),
       serde_json::json!({
         "id": "msg_dot_ack",
         "account_user_id": "au_dot",
         "avatar_url": "https://chatgpt.com/avatar/dot.png",
         "generation": { "status": "completed" },
-        "content": { "text": ", , . " }
+        "content": { "text": "好，给你两张同风格、不同构图的原图。" }
       }),
       serde_json::json!({
         "id": "msg_dot_imgs",
         "account_user_id": "au_dot",
         "generation": { "status": "completed" },
-        "content": { "text": " PNG Attachment. " },
+        "content": { "text": "两张 PNG 原图都在附件里。" },
         "attachments": [
           { "id": "file-img-a", "name": "scene_a.png", "mime_type": "image/png" },
           { "asset_pointer": "sediment://file-img-b", "name": "scene_b.png", "content_type": "image_asset_pointer" }
@@ -4848,7 +4848,7 @@ mod tests {
     let snap = extract_room_dot_reply(&items, Some("msg_user"), "req_img", &dot_uids, &baseline);
     assert_eq!(
       snap.text,
-      ", , . \n\n PNG Attachment. "
+      "好，给你两张同风格、不同构图的原图。\n\n两张 PNG 原图都在附件里。"
     );
     assert_eq!(snap.media.len(), 2);
     assert_eq!(snap.media[0].url, "file-service://file-img-a");

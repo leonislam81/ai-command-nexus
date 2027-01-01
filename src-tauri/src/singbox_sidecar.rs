@@ -3548,7 +3548,7 @@ proxies:
   fn parse_base64_uri_list_supports_ss_vless_vmess_hy2() {
     let vmess_json = json!({
       "v": "2",
-      "ps": "WS",
+      "ps": "日本WS",
       "add": "jp.vmess.com",
       "port": "443",
       "id": "11111111-1111-1111-1111-111111111111",
@@ -3567,8 +3567,8 @@ proxies:
     let encoded_sub = base64::engine::general_purpose::STANDARD.encode(raw_uris.as_bytes());
     let nodes = parse_subscription_content(&encoded_sub).unwrap();
     assert_eq!(nodes.len(), 5);
-    assert_eq!(nodes[0].name, "WS");
-    assert_eq!(nodes[1].name, "SS");
+    assert_eq!(nodes[0].name, "日本WS");
+    assert_eq!(nodes[1].name, "香港SS");
     assert_eq!(nodes[2].name, "US-Reality");
     assert_eq!(nodes[3].protocol, "hysteria2");
     assert_eq!(nodes[4].protocol, "anytls");

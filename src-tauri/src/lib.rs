@@ -1,3 +1,8 @@
+// Tauri links the GUI manifest into binaries only. The library tests also use TaskDialogIndirect.
+#[cfg(all(test, windows, target_env = "gnu"))]
+#[link(name = "resource", kind = "static", modifiers = "-bundle")]
+extern "C" {}
+
 mod brain_dispatch;
 #[cfg(desktop)]
 mod browser_bridge;

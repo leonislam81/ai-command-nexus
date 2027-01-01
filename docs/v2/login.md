@@ -6,6 +6,10 @@ Choose Add account, select ChatGPT and sign in on the provider page. Leave the s
 
 An expired session opens its sign-in window. A mismatched identity or unavailable check blocks activation. If verification remains unavailable, check connectivity and the official sign-in page. Do not disable provider safeguards or supply cookies. A wrong identity cannot overwrite a saved binding. A new account needs a new profile.
 
+## Sign-in redirects
+
+ChatGPT can open one sign-in child window per local profile. Its WebView2 environment comes from the opener. A blank starting page is permitted for popup initialization. Navigation is restricted to the configured HTTPS hosts. The manager and nested popups remain out of scope. The login check runs only on the ChatGPT origin. External providers may still refuse embedded sign-in. Do not try to bypass those restrictions.
+
 ## Boundaries
 
 * Every native window uses its own UUID directory. Profile metadata lives in schema 4. Reopening an older unbound ChatGPT profile binds the first accepted site identity, since phase 4 stored no online identity. Earlier preview builds cannot open schema 4.

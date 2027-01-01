@@ -11,7 +11,16 @@ type Result<T> = orvian_core::Result<T>;
 
 fn hosts(id: &str) -> Result<&'static [&'static str]> {
     Ok(match id {
-        "openai" => &["chatgpt.com", "auth.openai.com", "auth0.openai.com"],
+        "openai" => &[
+            "chatgpt.com",
+            "auth.openai.com",
+            "auth0.openai.com",
+            "accounts.google.com",
+            "login.live.com",
+            "login.microsoftonline.com",
+            "appleid.apple.com",
+            "account.apple.com",
+        ],
         "gemini" => &["gemini.google.com", "accounts.google.com"],
         "claude" => &["claude.ai", "accounts.google.com"],
         "perplexity" => &["www.perplexity.ai", "perplexity.ai", "accounts.google.com"],
@@ -36,6 +45,18 @@ pub(crate) fn allowed(url: &Url, domains: &[&str]) -> bool {
         && url.username().is_empty()
         && url.password().is_none()
         && url.host_str().is_some_and(|h| domains.contains(&h))
+}
+fn login_target(url: &Url, domains: &[&str]) -> bool {
+    url.as_str() == "about:blank" || allowed(url, domains)
+}
+fn child_label(id: Uuid) -> String {
+    format!("profile-{id}-signin")
+}
+fn dismiss(app: &AppHandle, id: Uuid) -> Result<()> {
+    if let Some(w) = app.get_webview_window(&child_label(id)) {
+        w.destroy()?;
+    }
+    Ok(())
 }
 fn local(url: &Url) -> bool {
     matches!(
@@ -140,6 +161,8 @@ impl Desktop {
             } else {
                 builder
             };
+            let handle = app.clone();
+            let can_popup = p.provider_id() == "openai";
             builder
                 .title(format!(
                     "Orvian · {} · {}",
@@ -150,7 +173,37 @@ impl Desktop {
                 .data_directory(dir)
                 .disable_drag_drop_handler()
                 .on_navigation(move |url| allowed(url, domains))
-                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+                .on_new_window(move |target, features| {
+                    use tauri::webview::NewWindowResponse;
+                    if !can_popup || !login_target(&target, domains) {
+                        return NewWindowResponse::Deny;
+                    }
+                    if let Some(existing) = handle.get_webview_window(&child_label(id)) {
+                        let _ = existing.show();
+                        let _ = existing.set_focus();
+                        return NewWindowResponse::Deny;
+                    }
+                    // Use the opener's WebView2 environment, never the manager's or a default browser.
+                    let Ok(blank) = "about:blank".parse() else {
+                        return NewWindowResponse::Deny;
+                    };
+                    let win = WebviewWindowBuilder::new(
+                        &handle,
+                        child_label(id),
+                        WebviewUrl::External(blank),
+                    )
+                    .title("Orvian · Sign in")
+                    .inner_size(620., 760.)
+                    .window_features(features)
+                    .disable_drag_drop_handler()
+                    .on_navigation(move |u| login_target(u, domains))
+                    .on_new_window(|_, _| NewWindowResponse::Deny)
+                    .build();
+                    match win {
+                        Ok(window) => NewWindowResponse::Create { window },
+                        Err(_) => NewWindowResponse::Deny,
+                    }
+                })
                 .build()?
         };
         Ok(w)
@@ -164,6 +217,10 @@ impl Desktop {
         w.unminimize()?;
         w.show()?;
         w.set_focus()?;
+        if let Some(child) = app.get_webview_window(&child_label(id)) {
+            child.show()?;
+            child.set_focus()?;
+        }
         Ok(())
     }
     fn launch(&self, app: &AppHandle, p: Profile) -> Result<()> {
@@ -187,6 +244,7 @@ impl Desktop {
         })
     }
     fn dispose(&mut self, app: &AppHandle, id: Uuid) -> Result<()> {
+        dismiss(app, id)?;
         if let Some(w) = window(app, id) {
             w.destroy()?;
         }
@@ -206,6 +264,7 @@ impl Desktop {
                 };
                 let v = self.check(&p, &w);
                 if v == Verdict::Mismatch {
+                    dismiss(app, id.0)?;
                     w.hide()?;
                 }
                 verdict = Some(v);
@@ -257,6 +316,7 @@ impl Desktop {
                 let w = self.prepare(app, &p)?;
                 let v = self.check(&p, &w);
                 if matches!(v, Verdict::Mismatch | Verdict::Unknown) {
+                    dismiss(app, id.0)?;
                     w.hide()?;
                     return self.reply(Some(v));
                 }
@@ -356,6 +416,19 @@ fn exact_origins_only() {
     }
     assert!(allowed(&Url::parse("https://chatgpt.com/").unwrap(), d));
     assert!(hosts("../").is_err());
+    assert!(login_target(
+        &Url::parse("https://accounts.google.com/").unwrap(),
+        d
+    ));
+    assert!(!login_target(
+        &Url::parse("https://accounts.google.com.evil.invalid/").unwrap(),
+        d
+    ));
+    assert!(!login_target(
+        &Url::parse("https://tauri.localhost").unwrap(),
+        d
+    ));
+    assert!(!login_target(&Url::parse("javascript:void(0)").unwrap(), d));
     assert!(!local(&Url::parse("https://chatgpt.com").unwrap()))
 }
 

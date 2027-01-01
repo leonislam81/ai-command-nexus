@@ -51,7 +51,7 @@ pub fn verify(db: &Catalog, w: &WebviewWindow, id: Uuid) -> Verdict {
                 None if !start => return Verdict::Unknown,
                 _ => {}
             }
-        } else if !start {
+        } else if !start || w.url().is_ok_and(|u| u.scheme() == "https") {
             return Verdict::Unknown;
         }
         std::thread::sleep(Duration::from_millis(120))

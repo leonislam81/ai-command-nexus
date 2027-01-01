@@ -96,164 +96,86 @@ const assert = require("node:assert/strict");
     window.calls = [];
     let accounts = [],
       pending = null,
-      index = 0;
+      n = 0,
+      providerId;
     window.__TAURI_INTERNALS__ = {
       invoke: async (cmd, { action: a }) => {
-        if (cmd !== "profile_action") throw Error("unexpected command");
+        if (cmd !== "profile_action") throw Error("Unexpected IPC");
         window.calls.push(a);
-        if (a.type === "profiles")
-          return {
-            accounts,
-            pending,
-            cleanup: 0,
-            registered: !!window.registered,
-            choices: [
-              { key: "Default", name: "One", recent: true },
-              { key: "Profile 2", name: "Two", recent: false },
-            ],
-          };
-        if (a.type === "savechrome")
-          accounts.push({
-            id: "browser",
-            alias: a.alias,
-            chrome: true,
-            tag: "#12",
-            star: true,
-            used: Date.now(),
-            folder: 0,
-            providerId: a.provider,
-          });
-        if (a.type === "oauth") {
-          if (!window.registered) throw "Registration required";
-          const account = {
-            id: "linked",
-            alias: "ChatGPT",
-            tag: "#11",
-            providerId: "openai",
-            oauth: true,
-            expires: Date.now() + 60000,
-            folder: 0,
-            star: true,
-            used: Date.now(),
-          };
-          if (!accounts.some((x) => x.id === account.id))
-            accounts.push(account);
-          return {
-            accounts,
-            pending: null,
-            cleanup: 0,
-            linked: "linked",
-            verdict: "verified",
-          };
+        let verdict = null;
+        if (a.type === "add") {
+          pending = "id" + ++n;
+          providerId = a.provider;
         }
-        if (a.type === "add") pending = "slot" + ++index;
         if (a.type === "cancel") pending = null;
         if (a.type === "save") {
-          if (!pending || a.id !== pending) throw Error("missing pending ID");
-          accounts.unshift({
-            ...a,
-            providerId: "openai",
-            tag: "#0" + index,
-            used: Date.now(),
-          });
-          pending = null;
+          if (a.id !== pending) throw Error("Wrong ID");
+          verdict = window.verdict || "verified";
+          if (verdict === "verified" || verdict === "manual") {
+            accounts.push({
+              ...a,
+              providerId,
+              used: Date.now(),
+              tag: "#0" + n,
+            });
+            pending = null;
+          }
         }
+        if (a.type === "open" || a.type === "check")
+          verdict = window.verdict || "verified";
+        if (a.type === "edit")
+          accounts = accounts.map((x) => (x.id === a.id ? { ...x, ...a } : x));
         if (a.type === "remove")
           accounts = accounts.filter((x) => x.id !== a.id);
-        return {
-          accounts,
-          pending,
-          cleanup: 0,
-          verdict: window.verdict || "verified",
-        };
+        return { accounts, pending, verdict, cleanup: 0 };
       },
     };
   });
   await p.reload();
   await btn("Add account");
-  await click("ChatGPT");
-  assert.equal(await p.getByText("Continue with ChatGPT").count(), 0);
-  await p.selectOption("dialog select", "Profile 2");
-  await btn("Open in Chrome");
-  assert.deepEqual(await p.evaluate(() => window.calls.at(-1)), {
-    type: "chrome",
-    provider: "openai",
-    slot: "Profile 2",
-  });
-  await btn("Save Chrome link");
-  await has("Chrome link");
-  await p.locator(".pinned").first().click();
-  await has("Opened in the saved Chrome profile.");
-  assert.deepEqual(await p.evaluate(() => window.calls.at(-1)), {
-    type: "open",
-    id: "browser",
-  });
-  await p.evaluate(() => (window.registered = true));
-  await btn("Add account");
-  await click("ChatGPT");
-  await btn("Continue with ChatGPT");
-  await has(
-    "ChatGPT identity verified and saved. You can rename it from Details.",
-  );
-  await btn("Add account");
-  await btn("Separate profile");
-  await click("ChatGPT");
-  await p
-    .locator("dialog")
-    .getByText("Verified", { exact: true })
-    .waitFor({ timeout: 9000 });
-  await btn("Return to sign-in");
+  assert.equal(await p.getByText("Use Chrome").count(), 0);
+  await click("Claude");
   await btn("Cancel");
-  for (let i = 0; i < 2; i++) {
+  for (let n = 0; n < 2; n++) {
     await btn("Add account");
     await click("ChatGPT");
-    await p.fill("dialog input", "Same");
-    await btn("Save profile");
-    await click("Workspace");
-    await btn("Dashboard");
+    await p.fill(".rail input", "Shared");
+    if (!n) {
+      await p.evaluate(() => (window.verdict = "expired"));
+      await btn("Save account");
+      await has("Sign in to continue");
+      await p.evaluate(() => (window.verdict = "verified"));
+    }
+    await btn("Save account");
+    await has("Verified");
   }
-  await key("Control+k");
-  await p.fill("dialog input", "#02");
-  await key("Enter");
-  await btn("Open profile");
-  assert.deepEqual(
-    await p.evaluate(() =>
-      window.calls.filter((c) => c.type === "open").map((c) => c.id),
-    ),
-    ["browser", "slot2", "slot2"],
-  );
-  await btn("Dashboard");
+  const first = p.locator(".railitems button").filter({ hasText: "#02" });
   await p.evaluate(() => (window.verdict = "mismatch"));
-  await key("Control+k");
-  await p.fill("dialog input", "#03");
-  await key("Enter");
-  await has("Different account. Switch blocked.");
-  await btn("Close");
+  await first.click();
+  await has("Wrong account. Switch blocked.");
+  assert.match(await p.locator(".railrow.on").innerText(), /#03/);
   await p.evaluate(() => (window.verdict = "verified"));
-  await p.evaluate(() => (window.verdict = "expired"));
-  await key("Control+k");
-  await p.fill("dialog input", "#03");
-  await key("Enter");
-  await p
-    .locator("dialog [role=alert]")
-    .getByText("Sign in again", { exact: true })
-    .or(p.locator("dialog [role=alert]").filter({ hasText: "Sign in again" }))
-    .first()
-    .waitFor();
-  await p.evaluate(() => (window.verdict = "verified"));
-  await p
-    .getByRole("button", { name: "Open profile" })
-    .waitFor({ timeout: 9000 });
+  await first.click();
+  assert.match(await p.locator(".railrow.on").innerText(), /#02/);
+  await btn("Reload site");
   await btn("Dashboard");
-  await btn("Details #02");
+  await btn("Edit #02");
+  await p.fill("dialog input[aria-label=Name]", "Work");
+  await btn("Save");
+  await has("Work");
+  await btn("Edit #02");
   await btn("Remove");
   await btn("Confirm removal");
-  await p
-    .getByRole("button", { name: "Details #02" })
-    .waitFor({ state: "hidden" });
+  assert.equal(await p.getByText("Work").count(), 0);
+  assert(
+    !(await p.evaluate(() =>
+      window.calls.some((a) =>
+        ["oauth", "profiles", "chrome", "savechrome"].includes(a.type),
+      ),
+    )),
+  );
   assert.deepEqual(errors, []);
-  console.log("Desktop IPC interface passed (test adapter)");
-
+  console.log("Embedded UI tests passed (test IPC adapter)");
   await b.close();
   await server.close();
 })().catch((e) => {

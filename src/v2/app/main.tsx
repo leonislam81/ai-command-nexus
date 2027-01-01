@@ -20,6 +20,8 @@ import {
   Ellipsis,
   Menu,
   X,
+  Minus,
+  Square,
   ArrowRight,
   Check,
 } from "lucide-react";
@@ -45,23 +47,10 @@ type Dialog =
   | "remove"
   | "locked"
   | "review"
-  | "browser"
   | null;
-const native = isTauri() && navigator.userAgent.includes("Windows");
-const providerKey = (id: string) =>
-  id === "meta-color" ? "muse" : id.replace("-color", "");
-type Verdict = "verified" | "expired" | "mismatch" | "unknown" | "manual";
-type BrowserChoice = { key: string; name: string; recent: boolean };
-type ResponseData = {
-  choices?: BrowserChoice[];
-  registered?: boolean;
-  linked?: string;
-  verdict: Verdict | null;
-  accounts: Omit<Profile, "status">[];
-  pending: string | null;
-  cleanup: number;
-};
-
+function windowAction(action: string) {
+  if (isTauri()) void invoke("window_control", { action });
+}
 function App() {
   const [prefs, setPrefs] = useState(preferences),
     [stored, setStored] = useState(true);
@@ -87,135 +76,6 @@ function App() {
     [edit, setEdit] = useState<Profile>(),
     [message, notify] = useState("");
   const serial = useRef(0);
-
-  const [authorizing, authorize] = useState(false);
-  const [options, setOptions] = useState<BrowserChoice[]>([]),
-    [slot, setSlot] = useState(""),
-    [service, setService] = useState("openai"),
-    [opened, setOpened] = useState(false),
-    [registered, setRegistered] = useState(false);
-  function pickSlot(c: BrowserChoice) {
-    setSlot(c.key);
-    setOpened(false);
-    setNickname(c.name.slice(0, 48));
-  }
-  const [chrome, useChromeMode] = useState(native);
-  const busy = useRef(false);
-  const [checks, mark] = useState<Record<string, Verdict>>({});
-  const [reauth, setReauth] = useState<string | null>(null);
-  function verdictLabel(v: Verdict) {
-    return {
-      verified: t("Verified", "যাচাই হয়েছে"),
-      expired: t("Sign in again", "আবার লগইন করুন"),
-      mismatch: t(
-        "Different account. Switch blocked.",
-        "অন্য অ্যাকাউন্ট। সুইচ বন্ধ রাখা হয়েছে।",
-      ),
-      unknown: t("Not verified", "যাচাই হয়নি"),
-      manual: t("Saved · Manual sign-in", "সংরক্ষিত · ম্যানুয়াল লগইন"),
-    }[v];
-  }
-  function record(id: string, v: Verdict) {
-    mark((prev) => ({ ...prev, [id]: v }));
-  }
-
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const [error, setError] = useState(""),
-    [working, setWorking] = useState(false),
-    [cleanup, setCleanup] = useState(false);
-  const [nickname, setNickname] = useState("");
-  async function run(
-    action: { type: string; [k: string]: unknown },
-    done?: (r: ResponseData) => void,
-  ) {
-    if (busy.current) return;
-    busy.current = true;
-    setWorking(true);
-    if (action.type !== "check") setError("");
-    try {
-      const r = await invoke<ResponseData>("profile_action", { action });
-      if (typeof action.id === "string" && r.verdict)
-        record(action.id, r.verdict);
-      setList(
-        r.accounts.map((a) => ({
-          ...a,
-          providerId: platforms.find((p) => providerKey(p.id) === a.providerId)!
-            .id,
-          status: "unknown",
-        })),
-      );
-      if (typeof r.registered === "boolean") setRegistered(r.registered);
-      setCleanup(!!r.cleanup);
-      setPendingId(r.pending);
-      done?.(r);
-    } catch (reason) {
-      if (
-        action.type === "chrome" ||
-        action.type === "profiles" ||
-        action.type === "savechrome"
-      ) {
-        setError(
-          t(
-            "Chrome profile unavailable. Check Chrome and try again.",
-            "Chrome প্রোফাইল পাওয়া যায়নি। আবার চেষ্টা করুন।",
-          ),
-        );
-        return;
-      }
-      if (action.type === "oauth") {
-        if (String(reason) === "Registration required") {
-          setError(
-            t(
-              "OpenAI registration required. Choose Separate profile for direct site sign-in.",
-              "Orvian-এর OpenAI নিবন্ধন প্রয়োজন। সরাসরি সাইটে লগইন করতে আলাদা প্রোফাইল বেছে নিন।",
-            ),
-          );
-          return;
-        }
-        setError(
-          String(reason) === "Timeout"
-            ? t("Sign-in timed out. Retry.", "সময় শেষ। আবার চেষ্টা করুন।")
-            : t(
-                "Could not verify this ChatGPT account. Check the browser or retry.",
-                "ChatGPT পরিচয় যাচাই হয়নি। Chrome দেখুন বা আবার চেষ্টা করুন।",
-              ),
-        );
-        return;
-      }
-      setError(
-        action.type === "save"
-          ? t(
-              "Finish signing in and return to the provider home page. Keep its window open.",
-              "লগইন শেষে সাইটের মূল পাতায় ফিরুন। উইন্ডো খোলা রাখুন।",
-            )
-          : t(
-              "Could not complete this action. Please retry.",
-              "কাজটি শেষ হয়নি। আবার চেষ্টা করুন।",
-            ),
-      );
-    } finally {
-      busy.current = false;
-      setWorking(false);
-    }
-  }
-  useEffect(() => {
-    if (native)
-      void run({ type: "list" }, (r) => {
-        if (r.pending)
-          void Promise.resolve().then(() =>
-            run({ type: "cancel", id: r.pending }),
-          );
-      });
-  }, []);
-  function metadata(a: Profile) {
-    return {
-      id: a.id,
-      alias: a.alias.trim() || platform(a.providerId).label,
-      star: a.star,
-      folder: a.folder,
-    };
-  }
-
   const folders = [
     t("Personal", "ব্যক্তিগত"),
     t("Work", "অফিস"),
@@ -245,32 +105,7 @@ function App() {
   ];
   const active = list.find((a) => a.id === session.activeId),
     pending = session.pending;
-  useEffect(() => {
-    if (!native || dialog === "locked") return;
-    const id = pendingId ?? reauth ?? active?.id;
-    const provider = pendingId
-      ? pending?.intent.providerId
-      : list.find((x) => x.id === id)?.providerId;
-    if ((active?.chrome || active?.oauth) && !pendingId && !reauth) return;
-    if (!id || provider !== "openai") return;
-    const poll = () =>
-      void run({ type: "check", id }, (r) => {
-        if (reauth === id && r.verdict === "verified") {
-          setReauth(null);
-          setSession({ ...initialState, activeId: id });
-          setError("");
-          show(null);
-          navigate(3);
-        } else if (!pendingId && r.verdict === "mismatch") {
-          setReauth(null);
-          setError(verdictLabel("mismatch"));
-          setSession(initialState);
-        }
-      });
-    const timer = window.setInterval(poll, pendingId || reauth ? 4500 : 60000);
-    return () => window.clearInterval(timer);
-  }, [pendingId, reauth, active?.id, dialog, bn]);
-  const connected = list.filter((a) => native || a.status === "verified");
+  const connected = list.filter((a) => a.status === "verified");
   const name = (a: Profile) => (mask ? t("Account", "অ্যাকাউন্ট") : a.alias);
   const match = (a: Profile, q: string) =>
     [name(a), platform(a.providerId).label, a.tag, folders[a.folder]]
@@ -297,18 +132,6 @@ function App() {
     notify("");
   }
   function close() {
-    if (native) {
-      if (busy.current) return;
-      if (pendingId) {
-        void run({ type: "cancel", id: pendingId }, () => {
-          show(null);
-          setSession((s) => ({ ...s, pending: null }));
-          setFind("");
-        });
-        return;
-      }
-      setError("");
-    }
     if (pending) setSession(finish(session, pending.sequence, null));
     show(null);
     setFind("");
@@ -320,61 +143,7 @@ function App() {
     show(d);
     notify("");
   }
-  function connectIdentity(id: string | null) {
-    if (busy.current) return;
-    authorize(true);
-    void run({ type: "oauth", id }, (r) => {
-      if (!r.linked || r.verdict !== "verified") {
-        setError(t("Not verified", "যাচাই হয়নি"));
-        return;
-      }
-      setReauth(null);
-      show(null);
-      setFind("");
-      setSession({ ...initialState, activeId: r.linked });
-      navigate(0);
-      notify(
-        t(
-          "ChatGPT identity verified and saved. You can rename it from Details.",
-          "ChatGPT পরিচয় যাচাই করে সেভ হয়েছে। তথ্য থেকে নাম বদলাতে পারবেন।",
-        ),
-      );
-    }).finally(() => authorize(false));
-  }
   function open(a: Profile) {
-    if (native && a.chrome) {
-      void run({ type: "open", id: a.id }, () => {
-        show(null);
-        setReauth(null);
-        setSession({ ...initialState, activeId: a.id });
-        notify(
-          t(
-            "Opened in the saved Chrome profile.",
-            "সেভ করা Chrome প্রোফাইলে খোলা হয়েছে।",
-          ),
-        );
-      });
-      return;
-    }
-    if (native && a.oauth) {
-      connectIdentity(a.id);
-      return;
-    }
-    if (native) {
-      void run({ type: "open", id: a.id }, (r) => {
-        setReauth(null);
-        if (a.providerId === "openai" && r.verdict !== "verified") {
-          if (r.verdict === "expired") setReauth(a.id);
-          setError(verdictLabel(r.verdict ?? "unknown"));
-          return;
-        }
-        show(null);
-        setFind("");
-        setSession({ ...initialState, activeId: a.id });
-        navigate(3);
-      });
-      return;
-    }
     const next = begin(session, openAccount(platforms, list, a.id));
     if (next.pending?.intent.type === "reconnect") {
       setSession(next);
@@ -388,64 +157,11 @@ function App() {
     navigate(3);
   }
   function choose(id: string) {
-    if (native && chrome) {
-      void run({ type: "profiles" }, (r) => {
-        const items = r.choices ?? [];
-        if (!items.length) {
-          setError(
-            t("No Chrome profiles found.", "Chrome প্রোফাইল পাওয়া যায়নি।"),
-          );
-          return;
-        }
-        setOptions(items);
-        pickSlot(items[0]);
-        setService(id);
-        show("browser");
-      });
-      return;
-    }
-    if (native) {
-      void run({ type: "add", provider: providerKey(id) }, () => {
-        setReauth(null);
-        setNickname("");
-        setSession(begin(session, addAccount(platforms, id)));
-        show("pending");
-      });
-      return;
-    }
     setSession(begin(session, addAccount(platforms, id)));
     show("pending");
   }
   function complete() {
     if (!pending) return;
-    if (native) {
-      void run(
-        {
-          type: "save",
-          id: pendingId,
-          alias: nickname.trim() || platform(pending.intent.providerId).label,
-          folder: 0,
-          star: true,
-        },
-        (r) => {
-          if (
-            pending.intent.providerId === "openai" &&
-            r.verdict !== "verified"
-          ) {
-            setError(verdictLabel(r.verdict ?? "unknown"));
-            return;
-          }
-          setEdit({
-            ...r.accounts.find((a) => a.id === pendingId)!,
-            providerId: pending.intent.providerId,
-            status: "unknown",
-          });
-          setSession({ ...initialState, activeId: pendingId });
-          show("done");
-        },
-      );
-      return;
-    }
     const { intent, sequence } = pending;
     const n = ++serial.current;
     const a: Profile =
@@ -472,18 +188,8 @@ function App() {
     setEdit(a);
     show("done");
   }
-  async function commit() {
+  function commit() {
     if (!edit) return;
-    if (native) {
-      let saved = false;
-      await run({ type: "edit", ...metadata(edit) }, () => {
-        saved = true;
-        show(null);
-        setEdit(undefined);
-        if (dialog === "done") navigate(3);
-      });
-      return saved;
-    }
     setList(
       list.map((a) =>
         a.id === edit.id ? { ...edit, alias: edit.alias.trim() || a.alias } : a,
@@ -493,14 +199,6 @@ function App() {
     close();
   }
   function lock() {
-    if (native) {
-      if (!busy.current)
-        void run({ type: "hide" }, () => {
-          setMenu(false);
-          show("locked");
-        });
-      return;
-    }
     close();
     setMenu(false);
     show("locked");
@@ -518,8 +216,7 @@ function App() {
     return () => window.removeEventListener("keydown", key);
   }, [dialog]);
   useEffect(() => {
-    if (!idle || dialog === "locked" || (native && dialog === "pending"))
-      return;
+    if (!idle || dialog === "locked") return;
     let timer: number;
     function reset() {
       clearTimeout(timer);
@@ -547,42 +244,13 @@ function App() {
         <b>{name(a)}</b>
         <small>
           {platform(a.providerId).label} · {a.tag}
-          {a.chrome ? " · Chrome" : a.oauth ? " · OAuth" : ""}
         </small>
       </span>
     </span>
   );
   const state = (a: Profile) => (
-    <span
-      className={
-        "status " +
-        ((
-          native
-            ? a.chrome
-              ? false
-              : a.oauth
-                ? (a.expires ?? 0) <= Date.now()
-                : checks[a.id] !== "verified"
-            : a.status === "expired"
-        )
-          ? "bad"
-          : "")
-      }
-    >
-      {native
-        ? a.chrome
-          ? t("Chrome link", "Chrome লিংক")
-          : a.oauth
-            ? verdictLabel(
-                (a.expires ?? 0) > Date.now() ? "verified" : "expired",
-              )
-            : verdictLabel(
-                checks[a.id] ??
-                  (a.providerId === "openai" ? "unknown" : "manual"),
-              )
-        : a.status === "expired"
-          ? reconnect
-          : t("Connected", "সংযুক্ত")}
+    <span className={"status " + (a.status === "expired" ? "bad" : "")}>
+      {a.status === "expired" ? reconnect : t("Connected", "সংযুক্ত")}
     </span>
   );
   function nav(i: number) {
@@ -619,27 +287,23 @@ function App() {
         {t("All your AI accounts in one place", "এক জায়গায় সব এআই অ্যাকাউন্ট")}
       </h1>
       <p>
-        {native
-          ? t(
-              "Choose a platform and sign in directly in its own window.",
-              "প্ল্যাটফর্ম বেছে নিয়ে তার নিজস্ব উইন্ডোতে লগইন করুন।",
-            )
-          : t("Explore temporary accounts.", "নমুনা অ্যাকাউন্ট দেখুন।")}
+        {t(
+          "Choose a platform to get started. This preview uses temporary accounts only.",
+          "শুরু করতে প্ল্যাটফর্ম বাছুন। এই প্রিভিউতে শুধু অস্থায়ী নমুনা অ্যাকাউন্ট ব্যবহার করা হয়।",
+        )}
       </p>
       <div className="row">
         {addButton}
-        {!native && (
-          <button
-            className="outline"
-            onClick={() => {
-              setList(sample());
-              serial.current = 7;
-              navigate(0);
-            }}
-          >
-            {t("Explore sample accounts", "নমুনা দেখুন")}
-          </button>
-        )}
+        <button
+          className="outline"
+          onClick={() => {
+            setList(sample());
+            serial.current = 7;
+            navigate(0);
+          }}
+        >
+          {t("Explore sample accounts", "নমুনা দেখুন")}
+        </button>
       </div>
     </div>
   );
@@ -660,9 +324,7 @@ function App() {
             {new Set(list.map((a) => a.providerId)).size}{" "}
             {t("platforms", "প্ল্যাটফর্ম")} ·{" "}
             <span className="txt">
-              {native
-                ? t("On this device", "এই ডিভাইসে")
-                : connected.length + " " + t("connected", "সংযুক্ত")}
+              {connected.length} {t("connected", "সংযুক্ত")}
             </span>
           </p>
         </div>
@@ -698,9 +360,7 @@ function App() {
             {[
               t("All accounts", "সব অ্যাকাউন্ট"),
               titles[2],
-              ...(native
-                ? []
-                : [reconnect + " · " + (list.length - connected.length)]),
+              reconnect + " · " + (list.length - connected.length),
             ].map((s, i) => (
               <button
                 key={i}
@@ -830,7 +490,7 @@ function App() {
       <>
         <div className="tags">
           {list
-            .filter((a) => native || page === 3 || a.status === "verified")
+            .filter((a) => page === 3 || a.status === "verified")
             .map((a) => (
               <button
                 key={a.id}
@@ -898,17 +558,9 @@ function App() {
                   <div className="bubble info">{sent}</div>
                 )}
                 <p>
-                  {native && page === 3 ? (
-                    <button className="primary" onClick={() => open(a)}>
-                      {a.oauth
-                        ? t("Verify in Chrome", "Chrome-এ যাচাই করুন")
-                        : t("Open profile", "প্রোফাইল খুলুন")}
-                    </button>
-                  ) : (
-                    t(
-                      "Preview workspace · No live connection",
-                      "নমুনা ওয়ার্কস্পেস · লাইভ সংযোগ নেই",
-                    )
+                  {t(
+                    "Preview workspace · No live connection",
+                    "নমুনা ওয়ার্কস্পেস · লাইভ সংযোগ নেই",
                   )}
                 </p>
               </div>
@@ -919,20 +571,33 @@ function App() {
     );
   }
   const dialogTitles = {
-    browser: platform(service).label + " · Chrome",
     add,
     all: t("Choose platform", "প্ল্যাটফর্ম বাছাই"),
     switch: swap,
     pending:
       pending?.intent.type === "reconnect" ? reconnect : t("Sign in", "লগইন"),
-    done: native
-      ? t("Profile saved", "প্রোফাইল সংরক্ষিত")
-      : t("Connected", "সংযুক্ত হয়েছে"),
+    done: t("Connected", "সংযুক্ত হয়েছে"),
     details: t("Account details", "অ্যাকাউন্টের তথ্য"),
     remove: t("Remove account?", "অ্যাকাউন্ট সরাবেন?"),
     review: t("Review required", "যাচাই প্রয়োজন"),
     locked: "",
   };
+  const win = isTauri() && (
+    <>
+      <button aria-label="Minimize" onClick={() => windowAction("minimize")}>
+        <Minus />
+      </button>
+      <button
+        aria-label="Maximize"
+        onClick={() => windowAction("toggle_maximize")}
+      >
+        <Square />
+      </button>
+      <button aria-label="Close window" onClick={() => windowAction("close")}>
+        <X />
+      </button>
+    </>
+  );
   if (dialog === "locked")
     return (
       <div className="lock">
@@ -943,6 +608,7 @@ function App() {
           <button className="primary" onClick={close}>
             {t("Unlock preview", "প্রিভিউ খুলুন")}
           </button>
+          {win}
         </div>
       </div>
     );
@@ -978,7 +644,15 @@ function App() {
         {[7, 8].map(nav)}
       </aside>
       <div className="body">
-        <header className="bar">
+        <header
+          className="bar"
+          onMouseDown={(e) => {
+            if (e.button === 0 && !(e.target as HTMLElement).closest("button"))
+              windowAction(
+                e.detail === 2 ? "toggle_maximize" : "start_dragging",
+              );
+          }}
+        >
           <button
             className="mobile"
             aria-label="Menu"
@@ -990,9 +664,7 @@ function App() {
           <b className="crumb">{titles[page]}</b>
           <span className="sp" />
           <small className="chip">
-            {native
-              ? t("Local profiles", "লোকাল প্রোফাইল")
-              : t("Preview · Sample data", "প্রিভিউ · নমুনা তথ্য")}
+            {t("Preview · Sample data", "প্রিভিউ · নমুনা তথ্য")}
           </small>
           <button onClick={() => toggle("bn")}>{bn ? "EN" : "বাংলা"}</button>
           <button aria-label="Theme" onClick={() => toggle("light")}>
@@ -1005,27 +677,9 @@ function App() {
             <Repeat2 />
             {swap} <kbd>Ctrl K</kbd>
           </button>
+          {win}
         </header>
         <main className="page">
-          {!dialog && error && (
-            <div role="alert" className="notice">
-              {error}{" "}
-              <button onClick={() => run({ type: "list" })}>
-                {t("Reload", "আবার দেখুন")}
-              </button>
-            </div>
-          )}
-          {cleanup && (
-            <p>
-              {t(
-                "A removed profile is awaiting file cleanup. Restart to retry.",
-                "একটি প্রোফাইলের ফাইল মুছতে অ্যাপ আবার খুলুন।",
-              )}
-            </p>
-          )}
-          {working && !dialog && (
-            <p role="status">{t("Checking profile…", "প্রোফাইল যাচাই চলছে…")}</p>
-          )}
           {message && (
             <div role="status" className="notice">
               {message}
@@ -1077,12 +731,10 @@ function App() {
                     Ctrl K · {swap}　 Ctrl N · {add}　 Esc · {t("Close", "বন্ধ")}
                   </p>
                   <p>
-                    {native
-                      ? t(
-                          "Profiles stay on this device. Each site controls its own login and expiry.",
-                          "প্রোফাইল এই ডিভাইসেই থাকে। লগইন ও মেয়াদ সংশ্লিষ্ট সাইট নিয়ন্ত্রণ করে।",
-                        )
-                      : t("Only preferences persist.", "শুধু সেটিংস সংরক্ষিত হয়।")}
+                    {t(
+                      "Only preferences persist. Sample accounts and prompts reset on reload.",
+                      "শুধু সেটিংস সংরক্ষিত হয়। রিলোডে নমুনা অ্যাকাউন্ট ও প্রম্পট মুছে যাবে।",
+                    )}
                   </p>
                 </div>
               ) : (
@@ -1099,145 +751,13 @@ function App() {
           close={close}
           large={dialog === "all"}
         >
-          {error && (
-            <p role="alert" className="gold">
-              {error}
-            </p>
-          )}
-          {authorizing ? (
-            <p className="notice" role="status">
-              {t(
-                "Continue in Chrome. Return automatically after approval.",
-                "Chrome-এ অনুমতি দিলেই অ্যাকাউন্ট যোগ হবে।",
-              )}
-            </p>
-          ) : (
-            working && <p role="status">{t("Working…", "অপেক্ষা করুন…")}</p>
-          )}
-          {dialog === "browser" && (
-            <div className="stack">
-              <p>
-                {t(
-                  "Choose the Chrome profile where you already sign in. Use a different profile for each account on this site.",
-                  "যে Chrome প্রোফাইলে লগইন আছে সেটি বাছুন। একই সাইটের অন্য অ্যাকাউন্টের জন্য আলাদা Chrome প্রোফাইল ব্যবহার করুন।",
-                )}
-              </p>
-              <label>
-                {t("Chrome profile", "Chrome প্রোফাইল")}
-                <select
-                  className="wide"
-                  value={slot}
-                  onChange={(e) =>
-                    pickSlot(options.find((o) => o.key === e.target.value)!)
-                  }
-                >
-                  {options.map((o) => (
-                    <option key={o.key} value={o.key}>
-                      {o.name} · {o.key}
-                      {o.recent ? t(" (Last used)", " (শেষ ব্যবহার)") : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                {t("Name in Orvian", "Orvian-এ নাম")}
-                <input
-                  className="wide"
-                  value={nickname}
-                  maxLength={48}
-                  onChange={(e) => setNickname(e.target.value)}
-                />
-              </label>
-              <button
-                disabled={working}
-                className={opened ? "outline" : "primary"}
-                onClick={() =>
-                  run(
-                    { type: "chrome", provider: providerKey(service), slot },
-                    () => setOpened(true),
-                  )
-                }
-              >
-                {t("Open in Chrome", "Chrome-এ খুলুন")}
-              </button>
-              {opened && (
-                <>
-                  <p>
-                    {t(
-                      "Confirm the right account is visible, then save. Orvian stores a shortcut to this profile. Chrome keeps the login. Changing accounts in Chrome changes what opens.",
-                      "সঠিক অ্যাকাউন্ট দেখা গেলে সেভ করুন। Orvian শুধু প্রোফাইল লিংক রাখবে। Chrome-এ অ্যাকাউন্ট বদলালে সেই অ্যাকাউন্টই খুলবে।",
-                    )}
-                  </p>
-                  <button
-                    className="primary"
-                    disabled={working || !nickname.trim()}
-                    onClick={() =>
-                      run(
-                        {
-                          type: "savechrome",
-                          provider: providerKey(service),
-                          slot,
-                          alias: nickname.trim(),
-                        },
-                        (r) => {
-                          show(null);
-                          navigate(0);
-                          setSession({
-                            ...initialState,
-                            activeId: r.linked ?? null,
-                          });
-                          notify(
-                            t(
-                              "Chrome profile saved. Click its card to reopen.",
-                              "Chrome প্রোফাইল সেভ হয়েছে। কার্ডে ক্লিক করে খুলুন।",
-                            ),
-                          );
-                        },
-                      )
-                    }
-                  >
-                    {t("Save Chrome link", "Chrome লিংক সেভ করুন")}
-                  </button>
-                </>
-              )}
-              {registered && service === "openai" && (
-                <button onClick={() => connectIdentity(null)}>
-                  {t("Continue with ChatGPT", "ChatGPT দিয়ে পরিচয় যাচাই")}
-                </button>
-              )}
-            </div>
-          )}
           {(dialog === "add" || dialog === "all") && (
             <>
-              {native && (
-                <div className="tabs">
-                  <button
-                    className={chrome ? "active" : ""}
-                    onClick={() => useChromeMode(true)}
-                  >
-                    {t("Use Chrome", "Chrome ব্যবহার করুন")}
-                  </button>
-                  <button
-                    className={!chrome ? "active" : ""}
-                    onClick={() => {
-                      setError("");
-                      useChromeMode(false);
-                    }}
-                  >
-                    {t("Separate profile", "আলাদা প্রোফাইল")}
-                  </button>
-                </div>
-              )}
               <p>
-                {native && chrome
-                  ? t(
-                      "Choose a site, check the account in your Chrome profile, then save it for one-click access.",
-                      "সাইট বাছুন। Chrome-এ অ্যাকাউন্ট দেখে এক ক্লিকে খোলার জন্য সেভ করুন।",
-                    )
-                  : t(
-                      "Select a platform. You can add multiple accounts for each.",
-                      "প্ল্যাটফর্ম বাছুন। একই প্ল্যাটফর্মে একাধিক অ্যাকাউন্ট যোগ করা যাবে।",
-                    )}
+                {t(
+                  "Select a platform. You can add multiple accounts for each.",
+                  "প্ল্যাটফর্ম বাছুন। একই প্ল্যাটফর্মে একাধিক অ্যাকাউন্ট যোগ করা যাবে।",
+                )}
               </p>
               {dialog === "all" && (
                 <SearchBox
@@ -1321,49 +841,13 @@ function App() {
               <Mark id={pending.intent.providerId} />
               <h2>{platform(pending.intent.providerId).label}</h2>
               <p>
-                {native && pending.intent.providerId === "openai" ? (
-                  <>
-                    <b className="txt" role="status">
-                      {pendingId && checks[pendingId]
-                        ? verdictLabel(checks[pendingId])
-                        : t("Waiting for sign-in", "লগইনের অপেক্ষায়")}
-                    </b>
-                    <br />
-                    {t(
-                      "Sign in on ChatGPT. Orvian checks automatically and verifies again before saving.",
-                      "ChatGPT-তে লগইন করুন। স্বয়ংক্রিয় যাচাইয়ের পর সংরক্ষণের সময়ও পরিচয় মিলিয়ে দেখা হবে।",
-                    )}
-                  </>
-                ) : native ? (
-                  t(
-                    "Sign in on the official site. Keep that window open, then return here to save the profile. Saving does not verify login.",
-                    "সাইটে লগইন করে উইন্ডো খোলা রাখুন। এখানে ফিরে প্রোফাইল সংরক্ষণ করুন। লগইন স্বয়ংক্রিয়ভাবে যাচাই হয় না।",
-                  )
-                ) : (
-                  t("Preview only.", "শুধু প্রিভিউ।")
+                {t(
+                  "Preview only. No credentials or network connection used.",
+                  "শুধু প্রিভিউ। পাসওয়ার্ড বা ইন্টারনেট লাগবে না।",
                 )}
               </p>
-              {native && (
-                <input
-                  className="wide"
-                  placeholder={t("Nickname (optional)", "ডাকনাম (ঐচ্ছিক)")}
-                  value={nickname}
-                  maxLength={48}
-                  onChange={(e) => setNickname(e.target.value)}
-                />
-              )}
-              {native && (
-                <button
-                  className="outline"
-                  onClick={() => run({ type: "resume", id: pendingId })}
-                >
-                  {t("Return to sign-in", "লগইনে ফিরুন")}
-                </button>
-              )}
               <button className="primary" onClick={complete}>
-                {native
-                  ? t("Save profile", "প্রোফাইল সংরক্ষণ")
-                  : t("Continue preview", "প্রিভিউ চালিয়ে যান")}
+                {t("Continue preview", "প্রিভিউ চালিয়ে যান")}
               </button>
               <button
                 onClick={() => {
@@ -1432,8 +916,9 @@ function App() {
                 ) : (
                   <button
                     type="button"
-                    onClick={async () => {
-                      if ((await commit()) !== false) picker("add");
+                    onClick={() => {
+                      commit();
+                      picker("add");
                     }}
                   >
                     {t("Add another", "আরেকটি যোগ করুন")}
@@ -1450,30 +935,9 @@ function App() {
           {dialog === "remove" && edit && (
             <>
               {who(edit)}
-              {native && (
-                <p>
-                  {edit.chrome
-                    ? t(
-                        "Only the Orvian link will be removed. Your Chrome data stays intact.",
-                        "শুধু Orvian লিংক সরবে। Chrome ডেটা অক্ষত থাকবে।",
-                      )
-                    : t(
-                        "This deletes local sign-in data for this profile. It does not delete the online account.",
-                        "এই প্রোফাইলের লোকাল লগইন ডেটা মুছে যাবে। অনলাইন অ্যাকাউন্ট থাকবে।",
-                      )}
-                </p>
-              )}
               <button
                 className="danger"
                 onClick={() => {
-                  if (native) {
-                    void run({ type: "remove", id: edit.id }, () => {
-                      if (active?.id === edit.id) setSession(initialState);
-                      show(null);
-                      setEdit(undefined);
-                    });
-                    return;
-                  }
                   setList(list.filter((x) => x.id !== edit.id));
                   select(selected.filter((id) => id !== edit.id));
                   if (session.activeId === edit.id)
@@ -1490,4 +954,5 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+import Workspace from "./Workspace";
+createRoot(document.getElementById("root")!).render(isTauri()?<Workspace/>:<App />);

@@ -5,7 +5,7 @@ use std::{
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 use uuid::Uuid;
 type Result<T> = orvian_core::Result<T>;
 
@@ -69,83 +69,38 @@ fn local(url: &Url) -> bool {
             && url.port() == Some(1420))
 }
 
-#[derive(serde::Serialize)]
-struct Choice {
-    key: String,
-    name: String,
-    recent: bool,
-}
-#[derive(serde::Deserialize)]
-struct ChromeMeta {
-    profile: ProfileIndex,
-}
-#[derive(serde::Deserialize)]
-struct ProfileIndex {
-    #[serde(default)]
-    last_used: String,
-    info_cache: std::collections::BTreeMap<String, ProfileName>,
-}
-#[derive(serde::Deserialize)]
-struct ProfileName {
-    #[serde(default)]
-    name: String,
-}
-fn valid_slot(key: &str) -> bool {
-    key == "Default"
-        || key
-            .strip_prefix("Profile ")
-            .is_some_and(|v| !v.is_empty() && v.len() <= 9 && v.bytes().all(|b| b.is_ascii_digit()))
-}
-fn choices() -> Result<Vec<Choice>> {
-    let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("Chrome not found")?)
-        .join("Google/Chrome/User Data");
-    let data: ChromeMeta = serde_json::from_reader(std::io::BufReader::new(std::fs::File::open(
-        root.join("Local State"),
-    )?))?;
-    let mut out = vec![];
-    for (key, meta) in data.profile.info_cache {
-        if valid_slot(&key) && root.join(&key).join("Preferences").is_file() {
-            let name = if meta.name.trim().is_empty() {
-                key.clone()
-            } else {
-                meta.name
-            };
-            out.push(Choice {
-                recent: key == data.profile.last_used,
-                key,
-                name,
-            });
+use tauri::{webview::WebviewBuilder, PhysicalPosition, PhysicalSize, Webview};
+fn layout(app: &AppHandle) -> Result<()> {
+    let host = app.get_window("workspace").ok_or("Missing host")?;
+    let size = host.inner_size()?;
+    if size.width == 0 || size.height == 0 {
+        return Ok(());
+    }
+    let left = (284. * host.scale_factor()?).round() as u32;
+    for (label, w) in app.webviews() {
+        if label == "manager" {
+            w.set_size(size)?;
+        } else if label.starts_with("profile-") && !label.ends_with("-signin") {
+            w.set_position(PhysicalPosition::new(left as i32, 0))?;
+            w.set_size(PhysicalSize::new(
+                size.width.saturating_sub(left).max(1),
+                size.height,
+            ))?;
         }
     }
-    out.sort_by_key(|p| !p.recent);
-    Ok(out)
+    Ok(())
 }
-fn resolve(key: &str) -> Result<Choice> {
-    choices()?
-        .into_iter()
-        .find(|v| v.key == key)
-        .ok_or_else(|| "Profile unavailable".into())
-}
-pub(crate) fn chrome(url: &str) -> Result<()> {
-    launch_chrome(url, None)
-}
-fn launch_chrome(url: &str, slot: Option<&str>) -> Result<()> {
-    let exe = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
-        .into_iter()
-        .filter_map(std::env::var_os)
-        .map(|v| PathBuf::from(v).join("Google/Chrome/Application/chrome.exe"))
-        .find(|p| p.is_file())
-        .ok_or("Chrome unavailable")?;
-    let mut command = std::process::Command::new(exe);
-    if let Some(key) = slot {
-        let profile = resolve(key)?;
-        command.arg(format!("--profile-directory={}", profile.key));
+fn hide_all(app: &AppHandle) -> Result<()> {
+    for (k, w) in app.webviews() {
+        if k.starts_with("profile-") && !k.ends_with("-signin") {
+            w.hide()?;
+        }
     }
-    let child = command.arg(url).spawn()?;
-    std::thread::spawn(move || {
-        let mut child = child;
-        let _ = child.wait();
-    });
+    for (k, w) in app.webview_windows() {
+        if k.ends_with("-signin") {
+            w.hide()?;
+        }
+    }
     Ok(())
 }
 pub(crate) fn now() -> i64 {
@@ -157,8 +112,8 @@ pub(crate) fn now() -> i64 {
 fn label(id: Uuid) -> String {
     format!("profile-{id}")
 }
-fn window(app: &AppHandle, id: Uuid) -> Option<WebviewWindow> {
-    app.get_webview_window(&label(id))
+fn window(app: &AppHandle, id: Uuid) -> Option<Webview> {
+    app.get_webview(&label(id))
 }
 struct Desktop {
     db: Catalog,
@@ -168,18 +123,8 @@ struct Desktop {
 #[derive(serde::Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 enum Action {
-    OAuth {
-        id: Option<UuidString>,
-    },
-    Profiles,
-    Chrome {
-        provider: String,
-        slot: String,
-    },
-    SaveChrome {
-        provider: String,
-        slot: String,
-        alias: String,
+    Reload {
+        id: UuidString,
     },
     List,
     Check {
@@ -229,12 +174,9 @@ struct Reply {
     pending: Option<String>,
     cleanup: usize,
     verdict: Option<Verdict>,
-    linked: Option<String>,
-    choices: Vec<Choice>,
-    registered: bool,
 }
 impl Desktop {
-    fn prepare(&self, app: &AppHandle, p: &Profile) -> Result<WebviewWindow> {
+    fn prepare(&self, app: &AppHandle, p: &Profile) -> Result<Webview> {
         let id = p.account_id();
         let domains = hosts(p.provider_id())?;
         let dir = p.directory(&self.root);
@@ -248,8 +190,7 @@ impl Desktop {
             w
         } else {
             let url = Url::parse(&format!("https://{}/", domains[0]))?;
-            let builder =
-                WebviewWindowBuilder::new(app, label(id), WebviewUrl::External(url)).visible(false);
+            let builder = WebviewBuilder::new(label(id), WebviewUrl::External(url));
             let builder = if p.provider_id() == "openai" {
                 builder.initialization_script(
                     include_str!("login-check.js").replace("__SLOT__", &id.to_string()),
@@ -258,20 +199,13 @@ impl Desktop {
                 builder
             };
             let handle = app.clone();
-            let can_popup = p.provider_id() == "openai";
-            builder
-                .title(format!(
-                    "Orvian · {} · {}",
-                    domains[0],
-                    &id.to_string()[..8]
-                ))
-                .inner_size(1080., 760.)
+            let builder = builder
                 .data_directory(dir)
                 .disable_drag_drop_handler()
                 .on_navigation(move |url| allowed(url, domains))
                 .on_new_window(move |target, features| {
                     use tauri::webview::NewWindowResponse;
-                    if !can_popup || !login_target(&target, domains) {
+                    if !login_target(&target, domains) {
                         return NewWindowResponse::Deny;
                     }
                     if let Some(existing) = handle.get_webview_window(&child_label(id)) {
@@ -299,18 +233,22 @@ impl Desktop {
                         Ok(window) => NewWindowResponse::Create { window },
                         Err(_) => NewWindowResponse::Deny,
                     }
-                })
-                .build()?
+                });
+            let host = app.get_window("workspace").ok_or("Missing host")?;
+            let child = host.add_child(
+                builder,
+                PhysicalPosition::new(-3000, 0),
+                PhysicalSize::new(1024u32, 720u32),
+            )?;
+            child.hide()?;
+            layout(app)?;
+            child
         };
         Ok(w)
     }
-    fn reveal(&self, app: &AppHandle, id: Uuid, w: WebviewWindow) -> Result<()> {
-        for (k, other) in app.webview_windows() {
-            if k.starts_with("profile-") && k != label(id) {
-                other.hide()?;
-            }
-        }
-        w.unminimize()?;
+    fn reveal(&self, app: &AppHandle, id: Uuid, w: Webview) -> Result<()> {
+        hide_all(app)?;
+        layout(app)?;
         w.show()?;
         w.set_focus()?;
         if let Some(child) = app.get_webview_window(&child_label(id)) {
@@ -322,7 +260,7 @@ impl Desktop {
     fn launch(&self, app: &AppHandle, p: Profile) -> Result<()> {
         self.reveal(app, p.account_id(), self.prepare(app, &p)?)
     }
-    fn check(&self, p: &Profile, w: &WebviewWindow) -> Verdict {
+    fn check(&self, p: &Profile, w: &Webview) -> Verdict {
         if p.provider_id() == "openai" {
             verify(&self.db, w, p.account_id())
         } else {
@@ -331,21 +269,18 @@ impl Desktop {
     }
     fn reply(&self, verdict: Option<Verdict>) -> Result<Reply> {
         let mut accounts = self.db.entries()?;
-        accounts.retain(|a| hosts(&a.provider_id).is_ok());
+        accounts.retain(|a| !a.chrome && !a.oauth && hosts(&a.provider_id).is_ok());
         Ok(Reply {
             accounts,
             pending: self.pending.map(|id| id.to_string()),
             cleanup: self.db.sweep(&self.root).unwrap_or(1),
             verdict,
-            linked: None,
-            choices: vec![],
-            registered: crate::oauth::registration(&self.root).is_ok(),
         })
     }
     fn dispose(&mut self, app: &AppHandle, id: Uuid) -> Result<()> {
         dismiss(app, id)?;
         if let Some(w) = window(app, id) {
-            w.destroy()?;
+            w.close()?;
         }
         self.db.retire(Some(id))?;
         if self.pending == Some(id) {
@@ -368,33 +303,10 @@ impl Desktop {
                 }
                 verdict = Some(v);
             }
-            Action::Profiles => {
-                let mut r = self.reply(None)?;
-                r.choices = choices()?;
-                return Ok(r);
-            }
-            Action::Chrome { provider, slot } if self.pending.is_none() => {
-                launch_chrome(&format!("https://{}/", hosts(&provider)?[0]), Some(&slot))?;
-            }
-            Action::SaveChrome {
-                provider,
-                slot,
-                alias,
-            } if self.pending.is_none() => {
-                hosts(&provider)?;
-                resolve(&slot)?;
-                let id = self.db.save_chrome(&provider, &slot, &alias, now())?;
-                let mut r = self.reply(None)?;
-                r.linked = Some(id.to_string());
-                return Ok(r);
-            }
             Action::List => {}
-            Action::Hide => {
-                for (k, w) in app.webview_windows() {
-                    if k.starts_with("profile-") {
-                        w.hide()?;
-                    }
-                }
+            Action::Hide => hide_all(app)?,
+            Action::Reload { id } => {
+                window(app, id.0).ok_or("Missing profile")?.reload()?;
             }
             Action::Add { provider } if self.pending.is_none() => {
                 hosts(&provider)?;
@@ -431,17 +343,8 @@ impl Desktop {
                 self.pending = None;
             }
             Action::Open { id } if self.pending.is_none() => {
-                if let Some(slot) = self.db.chrome_slot(id.0)? {
-                    let p = self.db.require(id.0, false)?;
-                    launch_chrome(
-                        &format!("https://{}/", hosts(p.provider_id())?[0]),
-                        Some(&slot),
-                    )?;
-                    self.db.touch(id.0, now())?;
-                    return self.reply(Some(Verdict::Manual));
-                }
-                if self.db.registration(id.0)?.is_some() {
-                    return Err("OAuth only".into());
+                if self.db.chrome_slot(id.0)?.is_some() || self.db.registration(id.0)?.is_some() {
+                    return Err("Not an embedded profile".into());
                 }
                 let p = self.db.require(id.0, false)?;
                 let w = self.prepare(app, &p)?;
@@ -486,61 +389,6 @@ async fn profile_action(
     {
         return Err("Access denied".into());
     }
-    static CONNECTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if let Action::OAuth { id } = action {
-        use std::sync::atomic::Ordering;
-        if CONNECTING.swap(true, Ordering::SeqCst) {
-            return Err("Busy".into());
-        }
-        struct Reset;
-        impl Drop for Reset {
-            fn drop(&mut self) {
-                CONNECTING.store(false, Ordering::SeqCst);
-            }
-        }
-        let _reset = Reset;
-        let expected = id.map(|x| x.0);
-        let (root, prior) = {
-            let d = state.try_lock().map_err(|_| "Busy")?;
-            if d.pending.is_some() {
-                return Err("Finish pending profile".into());
-            }
-            let client = match expected {
-                Some(key) => Some(
-                    d.db.registration(key)
-                        .map_err(|_| "Unavailable")?
-                        .ok_or("Missing registration")?,
-                ),
-                None => None,
-            };
-            (d.root.clone(), client)
-        };
-        let registered = crate::oauth::registration(&root).map_err(|_| "Registration required")?;
-        let result = tokio::time::timeout(
-            std::time::Duration::from_secs(240),
-            crate::oauth::authorize(&registered, prior.as_deref()),
-        )
-        .await;
-        if let Some(manager) = app.get_webview_window("manager") {
-            let _ = manager.unminimize();
-            let _ = manager.set_focus();
-        }
-        let (subject, client, exp) = result
-            .map_err(|_| "Timeout")?
-            .map_err(|_| "Identity not verified")?;
-        let mut d = state.try_lock().map_err(|_| "Busy")?;
-        let linked =
-            d.db.link(expected, &subject, &client, exp, now())
-                .map_err(|_| "Identity mismatch")?;
-        let mut reply = d
-            .reply(Some(Verdict::Verified))
-            .map_err(|_| "Catalog unavailable")?;
-        reply.linked = Some(linked.to_string());
-        return Ok(reply);
-    }
-    if CONNECTING.load(std::sync::atomic::Ordering::SeqCst) {
-        return Err("Busy".into());
-    }
     state
         .try_lock()
         .map_err(|_| "Busy")?
@@ -550,7 +398,7 @@ async fn profile_action(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(w) = app.get_webview_window("manager") {
+            if let Some(w) = app.get_window("workspace") {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
             }
@@ -568,15 +416,23 @@ pub fn run() {
                 root,
                 pending: None,
             }));
-            let w = WebviewWindowBuilder::new(app, "manager", WebviewUrl::App("index.html".into()))
-                .title("Orvian 2 · Accounts")
+            let w = tauri::WindowBuilder::new(app, "workspace")
+                .title("Orvian 2 · Workspace")
                 .inner_size(1300., 850.)
-                .min_inner_size(760., 520.)
-                .on_navigation(local)
-                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+                .min_inner_size(840., 560.)
                 .build()?;
+            let manager = WebviewBuilder::new("manager", WebviewUrl::App("index.html".into()))
+                .on_navigation(local)
+                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+            w.add_child(manager, PhysicalPosition::new(0, 0), w.inner_size()?)?;
             let handle = app.handle().clone();
             w.on_window_event(move |e| {
+                if matches!(
+                    e,
+                    tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }
+                ) {
+                    let _ = layout(&handle);
+                }
                 if matches!(e, tauri::WindowEvent::Destroyed) {
                     handle.exit(0)
                 }
@@ -602,9 +458,6 @@ fn exact_origins_only() {
     }
     assert!(allowed(&Url::parse("https://chatgpt.com/").unwrap(), d));
     assert!(hosts("../").is_err());
-    assert!(!valid_slot("Profile 1/../Default"));
-    assert!(!valid_slot("--incognito"));
-    assert!(valid_slot("Profile 15"));
     assert!(login_target(
         &Url::parse("https://accounts.google.com/").unwrap(),
         d
@@ -623,7 +476,7 @@ fn exact_origins_only() {
 
 // Only a random test marker is accessed in disposable anonymous WebViews.
 #[cfg(test)]
-fn marker(w: &WebviewWindow, key: Uuid, value: Option<Uuid>) -> Result<String> {
+fn marker(w: &Webview, key: Uuid, value: Option<Uuid>) -> Result<String> {
     let set = value
         .map(|v| format!("localStorage.setItem('{key}','{v}');"))
         .unwrap_or_default();
@@ -646,7 +499,7 @@ fn windows_profile_roundtrip() {
     let app = tauri::Builder::default()
         .any_thread()
         .setup(move |app| {
-            tauri::WindowBuilder::new(app, "test")
+            tauri::WindowBuilder::new(app, "workspace")
                 .visible(false)
                 .build()?;
             let app = app.handle().clone();
@@ -704,15 +557,10 @@ fn windows_profile_roundtrip() {
                             ids[i].0.to_string()
                         );
                         std::thread::sleep(std::time::Duration::from_millis(300));
-                        if !window(&app, ids[i].0)
-                            .ok_or("Missing profile")?
-                            .is_visible()?
-                            || window(&app, ids[1 - i].0)
-                                .ok_or("Missing profile")?
-                                .is_visible()?
-                        {
-                            return Err("Visibility mismatch".into());
-                        }
+                        assert_eq!(
+                            window(&app, ids[i].0).unwrap().window().label(),
+                            "workspace"
+                        );
                     }
                     d.run(&app, Action::Hide)?;
                     for id in ids {

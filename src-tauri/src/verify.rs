@@ -3,7 +3,7 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
-use tauri::WebviewWindow;
+use tauri::Webview;
 use uuid::Uuid;
 #[derive(Debug, serde::Serialize, PartialEq, Eq, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
@@ -15,7 +15,7 @@ pub enum Verdict {
     Manual,
 }
 
-fn read(w: &WebviewWindow, key: Uuid, start: bool) -> Option<String> {
+fn read(w: &Webview, key: Uuid, start: bool) -> Option<String> {
     let (tx, rx) = mpsc::channel();
     w.eval_with_callback(
         format!("window.__orvianCheck?.('{key}',{start})"),
@@ -26,11 +26,11 @@ fn read(w: &WebviewWindow, key: Uuid, start: bool) -> Option<String> {
     .ok()?;
     serde_json::from_str::<String>(&rx.recv_timeout(Duration::from_millis(900)).ok()?).ok()
 }
-fn home(w: &WebviewWindow) -> bool {
+fn home(w: &Webview) -> bool {
     w.url()
         .is_ok_and(|u| super::desktop04::allowed(&u, &["chatgpt.com"]))
 }
-pub fn verify(db: &Catalog, w: &WebviewWindow, id: Uuid) -> Verdict {
+pub fn verify(db: &Catalog, w: &Webview, id: Uuid) -> Verdict {
     let key = Uuid::new_v4();
     let deadline = Instant::now() + Duration::from_secs(6);
     let mut start = true;

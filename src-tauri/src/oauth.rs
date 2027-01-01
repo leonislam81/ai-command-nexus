@@ -10,23 +10,27 @@ use tokio::{
     time::{timeout, Duration},
 };
 use url::Url;
-use uuid::Uuid;
+
 const ISSUER: &str = "https://auth.openai.com";
-const RESOURCE: &str = "https://api.openai.com/v1";
 fn random() -> String {
     let mut buf = [0; 32];
     OsRng.fill_bytes(&mut buf);
     B.encode(buf)
 }
-fn host(root: &Path) -> Result<String> {
-    let f = root.join("orvian-host-id");
-    if !f.exists() {
-        use std::io::Write;
-        std::fs::File::create_new(&f)?.write_all(Uuid::new_v4().to_string().as_bytes())?;
+pub fn registration(root: &Path) -> Result<String> {
+    let path = root.join("openai-client-id.txt");
+    let raw = std::fs::read_to_string(path)?;
+    let id = raw.trim();
+    if !id.starts_with("oaiapp_")
+        || id.len() < 12
+        || id.len() > 200
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err("Invalid public client".into());
     }
-    Ok(Uuid::parse_str(&std::fs::read_to_string(f)?)?
-        .urn()
-        .to_string())
+    Ok(id.into())
 }
 fn callback(
     request: &str,
@@ -103,7 +107,6 @@ async fn exchange(
             ("client_id", client),
             ("code_verifier", verifier),
             ("redirect_uri", uri),
-            ("resource", RESOURCE),
         ])
         .finish();
     let tokens: Value = http
@@ -154,8 +157,11 @@ async fn exchange(
         super::desktop04::now(),
     )
 }
-pub async fn authorize(root: &Path, prior: Option<&str>) -> Result<(String, String, i64)> {
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
+pub async fn authorize(registered: &str, prior: Option<&str>) -> Result<(String, String, i64)> {
+    if prior.is_some_and(|v| v != registered) {
+        return Err("Client mismatch".into());
+    }
+    let listener = TcpListener::bind("127.0.0.1:1455").await?;
     let addr = listener.local_addr()?.to_string();
     let uri = format!("http://{addr}/auth/callback");
     let state = random();
@@ -163,12 +169,10 @@ pub async fn authorize(root: &Path, prior: Option<&str>) -> Result<(String, Stri
     let verifier = random();
     let mut url = Url::parse(&format!("{ISSUER}/api/accounts/authorize"))?;
     url.query_pairs_mut().extend_pairs([
-        ("client_id", prior.unwrap_or("dynamic_agent_client")),
-        ("ext_agent_host_id", &host(root)?),
+        ("client_id", registered),
         ("response_type", "code"),
         ("redirect_uri", &uri),
         ("scope", "openid profile email"),
-        ("resource", RESOURCE),
         ("state", &state),
         ("nonce", &nonce),
         ("code_challenge_method", "S256"),
@@ -177,10 +181,6 @@ pub async fn authorize(root: &Path, prior: Option<&str>) -> Result<(String, Stri
             &B.encode(Sha256::digest(verifier.as_bytes())),
         ),
     ]);
-    if prior.is_none() {
-        url.query_pairs_mut()
-            .append_pair("agent_name_hint", "Orvian");
-    }
     super::desktop04::chrome(url.as_str())?;
     loop {
         let (mut socket, _) = listener.accept().await?;
@@ -206,7 +206,7 @@ pub async fn authorize(root: &Path, prior: Option<&str>) -> Result<(String, Stri
             std::str::from_utf8(&buf[..n]).unwrap_or(""),
             &addr,
             &state,
-            prior,
+            Some(registered),
         ) else {
             continue;
         };

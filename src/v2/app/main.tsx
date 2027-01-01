@@ -135,6 +135,15 @@ function App() {
       done?.(r);
     } catch (reason) {
       if (action.type === "oauth") {
+        if (String(reason) === "Registration required") {
+          setError(
+            t(
+              "OpenAI registration required. Choose Separate profile for direct site sign-in.",
+              "Orvian-এর OpenAI নিবন্ধন প্রয়োজন। সরাসরি সাইটে লগইন করতে আলাদা প্রোফাইল বেছে নিন।",
+            ),
+          );
+          return;
+        }
         setError(
           String(reason) === "Timeout"
             ? t("Sign-in timed out. Retry.", "সময় শেষ। আবার চেষ্টা করুন।")
@@ -1069,7 +1078,10 @@ function App() {
                   </button>
                   <button
                     className={!chrome ? "active" : ""}
-                    onClick={() => useChromeMode(false)}
+                    onClick={() => {
+                      setError("");
+                      useChromeMode(false);
+                    }}
                   >
                     {t("Separate profile", "আলাদা প্রোফাইল")}
                   </button>

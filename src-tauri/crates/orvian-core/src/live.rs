@@ -30,6 +30,9 @@ PRAGMA user_version=3;")?;
         if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))? == 4 {
             tx.execute_batch("CREATE TABLE oidc(account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, subject TEXT UNIQUE NOT NULL, client TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL) STRICT; PRAGMA user_version=5;")?;
         }
+        if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))? == 5 {
+            tx.execute_batch("ALTER TABLE oidc RENAME TO old_oidc;CREATE TABLE oidc(account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, subject TEXT UNIQUE NOT NULL, client TEXT NOT NULL, expires INTEGER NOT NULL) STRICT; INSERT INTO oidc SELECT * FROM old_oidc; DROP TABLE old_oidc; PRAGMA user_version=6;")?;
+        }
         tx.commit()?;
         Ok(self)
     }
@@ -257,7 +260,7 @@ fn subject_cannot_be_replaced_or_attached_to_wrong_provider() -> Result<()> {
 fn identity_link_is_atomic() -> Result<()> {
     let mut c = Catalog::memory()?;
     let a = c.link(None, "A", "client1", 300, 1)?;
-    let b = c.link(None, "B", "client2", 300, 2)?;
+    let b = c.link(None, "B", "client1", 300, 2)?;
     assert_ne!(a, b);
     assert!(c.link(Some(a), "B", "client1", 300, 3).is_err());
     assert_eq!(c.link(None, "A", "client3", 400, 4)?, a);

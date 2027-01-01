@@ -59,7 +59,7 @@ impl Catalog {
         let db = Connection::open_with_flags(file, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         let valid: bool = db.query_row(
             "SELECT (SELECT application_id FROM pragma_application_id)=1330796082
-             AND (SELECT user_version FROM pragma_user_version) IN (2,3,4,5)",
+             AND (SELECT user_version FROM pragma_user_version) IN (2,3,4,5,6)",
             [],
             |r| r.get(0),
         )?;

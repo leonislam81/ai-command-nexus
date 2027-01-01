@@ -414,9 +414,10 @@ async fn profile_action(
             };
             (d.root.clone(), client)
         };
+        let registered = crate::oauth::registration(&root).map_err(|_| "Registration required")?;
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(240),
-            crate::oauth::authorize(&root, prior.as_deref()),
+            crate::oauth::authorize(&registered, prior.as_deref()),
         )
         .await;
         if let Some(manager) = app.get_webview_window("manager") {

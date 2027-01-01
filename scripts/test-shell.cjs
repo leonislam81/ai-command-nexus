@@ -102,6 +102,7 @@ const assert = require("node:assert/strict");
         if (cmd !== "profile_action") throw Error("unexpected command");
         window.calls.push(a);
         if (a.type === "oauth") {
+        if(!window.registered)throw "Registration required";
           const account = {
             id: "linked",
             alias: "ChatGPT",
@@ -148,6 +149,9 @@ const assert = require("node:assert/strict");
   });
   await p.reload();
   await btn("Add account");
+  await click("ChatGPT");
+  await has("OpenAI registration required. Choose Separate profile for direct site sign-in.");
+  await p.evaluate(()=>window.registered=true);
   await click("ChatGPT");
   await has(
     "ChatGPT identity verified and saved. You can rename it from Details.",

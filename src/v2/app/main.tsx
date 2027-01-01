@@ -51,6 +51,7 @@ const providerKey = (id: string) =>
   id === "meta-color" ? "muse" : id.replace("-color", "");
 type Verdict = "verified" | "expired" | "mismatch" | "unknown" | "manual";
 type ResponseData = {
+  linked?: string;
   verdict: Verdict | null;
   accounts: Omit<Profile, "status">[];
   pending: string | null;
@@ -83,6 +84,7 @@ function App() {
     [message, notify] = useState("");
   const serial = useRef(0);
 
+  const [authorizing, authorize] = useState(false);
   const [chrome, useChromeMode] = useState(native);
   const busy = useRef(false);
   const [checks, mark] = useState<Record<string, Verdict>>({});
@@ -131,7 +133,18 @@ function App() {
       setCleanup(!!r.cleanup);
       setPendingId(r.pending);
       done?.(r);
-    } catch {
+    } catch (reason) {
+      if (action.type === "oauth") {
+        setError(
+          String(reason) === "Timeout"
+            ? t("Sign-in timed out. Retry.", "সময় শেষ। আবার চেষ্টা করুন।")
+            : t(
+                "Could not verify this ChatGPT account. Check the browser or retry.",
+                "ChatGPT পরিচয় যাচাই হয়নি। Chrome দেখুন বা আবার চেষ্টা করুন।",
+              ),
+        );
+        return;
+      }
       setError(
         action.type === "save"
           ? t(
@@ -201,6 +214,7 @@ function App() {
     const provider = pendingId
       ? pending?.intent.providerId
       : list.find((x) => x.id === id)?.providerId;
+    if (active?.oauth && !pendingId && !reauth) return;
     if (!id || provider !== "openai") return;
     const poll = () =>
       void run({ type: "check", id }, (r) => {
@@ -269,7 +283,32 @@ function App() {
     show(d);
     notify("");
   }
+  function connectIdentity(id: string | null) {
+    if (busy.current) return;
+    authorize(true);
+    void run({ type: "oauth", id }, (r) => {
+      if (!r.linked || r.verdict !== "verified") {
+        setError(t("Not verified", "যাচাই হয়নি"));
+        return;
+      }
+      setReauth(null);
+      show(null);
+      setFind("");
+      setSession({ ...initialState, activeId: r.linked });
+      navigate(0);
+      notify(
+        t(
+          "ChatGPT identity verified and saved. You can rename it from Details.",
+          "ChatGPT পরিচয় যাচাই করে সেভ হয়েছে। তথ্য থেকে নাম বদলাতে পারবেন।",
+        ),
+      );
+    }).finally(() => authorize(false));
+  }
   function open(a: Profile) {
+    if (native && a.oauth) {
+      connectIdentity(a.id);
+      return;
+    }
     if (native) {
       void run({ type: "open", id: a.id }, (r) => {
         setReauth(null);
@@ -298,6 +337,10 @@ function App() {
     navigate(3);
   }
   function choose(id: string) {
+    if (native && chrome && id === "openai") {
+      connectIdentity(null);
+      return;
+    }
     if (native && chrome) {
       void run({ type: "chrome", provider: providerKey(id) }, () => {
         show(null);
@@ -454,6 +497,7 @@ function App() {
         <b>{name(a)}</b>
         <small>
           {platform(a.providerId).label} · {a.tag}
+          {a.oauth ? " · OAuth" : ""}
         </small>
       </span>
     </span>
@@ -462,15 +506,24 @@ function App() {
     <span
       className={
         "status " +
-        ((native ? checks[a.id] !== "verified" : a.status === "expired")
+        ((
+          native
+            ? a.oauth
+              ? (a.expires ?? 0) <= Date.now()
+              : checks[a.id] !== "verified"
+            : a.status === "expired"
+        )
           ? "bad"
           : "")
       }
     >
       {native
-        ? verdictLabel(
-            checks[a.id] ?? (a.providerId === "openai" ? "unknown" : "manual"),
-          )
+        ? a.oauth
+          ? verdictLabel((a.expires ?? 0) > Date.now() ? "verified" : "expired")
+          : verdictLabel(
+              checks[a.id] ??
+                (a.providerId === "openai" ? "unknown" : "manual"),
+            )
         : a.status === "expired"
           ? reconnect
           : t("Connected", "সংযুক্ত")}
@@ -791,7 +844,9 @@ function App() {
                 <p>
                   {native && page === 3 ? (
                     <button className="primary" onClick={() => open(a)}>
-                      {t("Open profile", "প্রোফাইল খুলুন")}
+                      {a.oauth
+                        ? t("Verify in Chrome", "Chrome-এ যাচাই করুন")
+                        : t("Open profile", "প্রোফাইল খুলুন")}
                     </button>
                   ) : (
                     t(
@@ -992,7 +1047,16 @@ function App() {
               {error}
             </p>
           )}
-          {working && <p role="status">{t("Working…", "অপেক্ষা করুন…")}</p>}
+          {authorizing ? (
+            <p className="notice" role="status">
+              {t(
+                "Continue in Chrome. Return automatically after approval.",
+                "Chrome-এ অনুমতি দিলেই অ্যাকাউন্ট যোগ হবে।",
+              )}
+            </p>
+          ) : (
+            working && <p role="status">{t("Working…", "অপেক্ষা করুন…")}</p>
+          )}
           {(dialog === "add" || dialog === "all") && (
             <>
               {native && (
@@ -1014,8 +1078,8 @@ function App() {
               <p>
                 {native && chrome
                   ? t(
-                      "Opens in your current Chrome profile. To save a separate Orvian account, choose Separate profile.",
-                      "চালু Chrome প্রোফাইলে খুলবে। Orvian-এ সেভ করতে আলাদা প্রোফাইল বেছে নিন।",
+                      "ChatGPT connects your identity through Chrome. Choose Google there if needed. Other sites open in Chrome only.",
+                      "ChatGPT বেছে Chrome-এ অনুমতি দিন। প্রয়োজনে Google বাছুন। অন্য সাইট শুধু Chrome-এ খুলবে।",
                     )
                   : t(
                       "Select a platform. You can add multiple accounts for each.",

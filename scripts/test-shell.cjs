@@ -101,6 +101,28 @@ const assert = require("node:assert/strict");
       invoke: async (cmd, { action: a }) => {
         if (cmd !== "profile_action") throw Error("unexpected command");
         window.calls.push(a);
+        if (a.type === "oauth") {
+          const account = {
+            id: "linked",
+            alias: "ChatGPT",
+            tag: "#11",
+            providerId: "openai",
+            oauth: true,
+            expires: Date.now() + 60000,
+            folder: 0,
+            star: true,
+            used: Date.now(),
+          };
+          if (!accounts.some((x) => x.id === account.id))
+            accounts.push(account);
+          return {
+            accounts,
+            pending: null,
+            cleanup: 0,
+            linked: "linked",
+            verdict: "verified",
+          };
+        }
         if (a.type === "add") pending = "slot" + ++index;
         if (a.type === "cancel") pending = null;
         if (a.type === "save") {
@@ -127,10 +149,19 @@ const assert = require("node:assert/strict");
   await p.reload();
   await btn("Add account");
   await click("ChatGPT");
+  await has(
+    "ChatGPT identity verified and saved. You can rename it from Details.",
+  );
+  assert.deepEqual(await p.evaluate(() => window.calls.at(-1)), {
+    type: "oauth",
+    id: null,
+  });
+  await btn("Add account");
+  await click("Claude");
   await has("Opened in Chrome. Sign-in stays in Chrome.");
   assert.deepEqual(await p.evaluate(() => window.calls.at(-1)), {
     type: "chrome",
-    provider: "openai",
+    provider: "claude",
   });
   await btn("Add account");
   await btn("Separate profile");

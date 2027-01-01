@@ -68,7 +68,21 @@ fn local(url: &Url) -> bool {
             && url.host_str() == Some("localhost")
             && url.port() == Some(1420))
 }
-fn now() -> i64 {
+pub(crate) fn chrome(url: &str) -> Result<()> {
+    let exe = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(|v| PathBuf::from(v).join("Google/Chrome/Application/chrome.exe"))
+        .find(|p| p.is_file())
+        .ok_or("Chrome unavailable")?;
+    let child = std::process::Command::new(exe).arg(url).spawn()?;
+    std::thread::spawn(move || {
+        let mut child = child;
+        let _ = child.wait();
+    });
+    Ok(())
+}
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -88,6 +102,9 @@ struct Desktop {
 #[derive(serde::Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 enum Action {
+    OAuth {
+        id: Option<UuidString>,
+    },
     Chrome {
         provider: String,
     },
@@ -139,6 +156,7 @@ struct Reply {
     pending: Option<String>,
     cleanup: usize,
     verdict: Option<Verdict>,
+    linked: Option<String>,
 }
 impl Desktop {
     fn prepare(&self, app: &AppHandle, p: &Profile) -> Result<WebviewWindow> {
@@ -244,6 +262,7 @@ impl Desktop {
             pending: self.pending.map(|id| id.to_string()),
             cleanup: self.db.sweep(&self.root).unwrap_or(1),
             verdict,
+            linked: None,
         })
     }
     fn dispose(&mut self, app: &AppHandle, id: Uuid) -> Result<()> {
@@ -275,19 +294,7 @@ impl Desktop {
             Action::Chrome { provider } if self.pending.is_none() => {
                 // Only a known provider origin, in the existing browser context.
                 let host = hosts(&provider)?[0];
-                let exe = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
-                    .into_iter()
-                    .filter_map(std::env::var_os)
-                    .map(|v| PathBuf::from(v).join("Google/Chrome/Application/chrome.exe"))
-                    .find(|p| p.is_file())
-                    .ok_or("Chrome unavailable")?;
-                let child = std::process::Command::new(exe)
-                    .arg(format!("https://{host}/"))
-                    .spawn()?;
-                std::thread::spawn(move || {
-                    let mut child = child;
-                    let _ = child.wait();
-                });
+                chrome(&format!("https://{host}/"))?;
             }
             Action::List => {}
             Action::Hide => {
@@ -332,6 +339,9 @@ impl Desktop {
                 self.pending = None;
             }
             Action::Open { id } if self.pending.is_none() => {
+                if self.db.registration(id.0)?.is_some() {
+                    return Err("OAuth only".into());
+                }
                 let p = self.db.require(id.0, false)?;
                 let w = self.prepare(app, &p)?;
                 let v = self.check(&p, &w);
@@ -374,6 +384,60 @@ async fn profile_action(
         || app.config().identifier != PREVIEW_ID
     {
         return Err("Access denied".into());
+    }
+    static CONNECTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if let Action::OAuth { id } = action {
+        use std::sync::atomic::Ordering;
+        if CONNECTING.swap(true, Ordering::SeqCst) {
+            return Err("Busy".into());
+        }
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                CONNECTING.store(false, Ordering::SeqCst);
+            }
+        }
+        let _reset = Reset;
+        let expected = id.map(|x| x.0);
+        let (root, prior) = {
+            let d = state.try_lock().map_err(|_| "Busy")?;
+            if d.pending.is_some() {
+                return Err("Finish pending profile".into());
+            }
+            let client = match expected {
+                Some(key) => Some(
+                    d.db.registration(key)
+                        .map_err(|_| "Unavailable")?
+                        .ok_or("Missing registration")?,
+                ),
+                None => None,
+            };
+            (d.root.clone(), client)
+        };
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(240),
+            crate::oauth::authorize(&root, prior.as_deref()),
+        )
+        .await;
+        if let Some(manager) = app.get_webview_window("manager") {
+            let _ = manager.unminimize();
+            let _ = manager.set_focus();
+        }
+        let (subject, client, exp) = result
+            .map_err(|_| "Timeout")?
+            .map_err(|_| "Identity not verified")?;
+        let mut d = state.try_lock().map_err(|_| "Busy")?;
+        let linked =
+            d.db.link(expected, &subject, &client, exp, now())
+                .map_err(|_| "Identity mismatch")?;
+        let mut reply = d
+            .reply(Some(Verdict::Verified))
+            .map_err(|_| "Catalog unavailable")?;
+        reply.linked = Some(linked.to_string());
+        return Ok(reply);
+    }
+    if CONNECTING.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err("Busy".into());
     }
     state
         .try_lock()

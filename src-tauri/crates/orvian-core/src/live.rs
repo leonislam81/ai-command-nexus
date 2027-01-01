@@ -9,6 +9,8 @@ pub struct Entry {
     pub star: bool,
     pub used: i64,
     pub tag: String,
+    pub oauth: bool,
+    pub expires: i64,
 }
 impl Catalog {
     pub(super) fn upgrade(mut self) -> Result<Self> {
@@ -24,6 +26,9 @@ PRAGMA user_version=3;")?;
         }
         if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))? == 3 {
             tx.execute_batch("ALTER TABLE profiles ADD COLUMN subject TEXT CHECK(subject IS NULL OR length(subject)=64); PRAGMA user_version=4;")?;
+        }
+        if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))? == 4 {
+            tx.execute_batch("CREATE TABLE oidc(account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, subject TEXT UNIQUE NOT NULL, client TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL) STRICT; PRAGMA user_version=5;")?;
         }
         tx.commit()?;
         Ok(self)
@@ -43,8 +48,58 @@ PRAGMA user_version=3;")?;
         tx.commit()?;
         Ok(p)
     }
+
+    pub fn registration(&self, id: Uuid) -> Result<Option<String>> {
+        use rusqlite::OptionalExtension;
+        Ok(self
+            .0
+            .query_row(
+                "SELECT client FROM oidc WHERE account_id=?",
+                [id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+    pub fn link(
+        &mut self,
+        expected: Option<Uuid>,
+        subject: &str,
+        client: &str,
+        expires: i64,
+        now: i64,
+    ) -> Result<Uuid> {
+        use rusqlite::OptionalExtension;
+        let tx = self.0.transaction()?;
+        let old: Option<String> = tx
+            .query_row(
+                "SELECT account_id FROM oidc WHERE subject=?",
+                [subject],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let id = match (expected, old) {
+            (Some(id), Some(old)) if old == id.to_string() => id,
+            (Some(_), _) => return Err("Identity mismatch".into()),
+            (None, Some(old)) => Uuid::parse_str(&old)?,
+            (None, None) => {
+                let p = insert(&tx, "openai", "ChatGPT", now, None)?;
+                tx.execute(
+                    "UPDATE accounts SET star=1 WHERE id=?",
+                    [p.account_id.to_string()],
+                )?;
+                p.account_id
+            }
+        };
+        tx.execute("INSERT INTO oidc VALUES(?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET client=excluded.client,expires=excluded.expires",params![id.to_string(),subject,client,expires])?;
+        tx.execute(
+            "UPDATE accounts SET used=? WHERE id=?",
+            params![now, id.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(id)
+    }
     pub fn entries(&self) -> Result<Vec<Entry>> {
-        let mut stmt=self.0.prepare("SELECT a.id,a.provider_id,a.alias,a.folder,a.star,a.used,a.rowid FROM accounts a JOIN providers v ON a.provider_id=v.id JOIN profiles p ON p.account_id=a.id WHERE v.status='builtin' AND pending=0 ORDER BY used DESC,a.rowid DESC")?;
+        let mut stmt=self.0.prepare("SELECT a.id,a.provider_id,a.alias,a.folder,a.star,a.used,a.rowid,o.account_id IS NOT NULL,coalesce(o.expires,0) FROM accounts a LEFT JOIN oidc o ON a.id=o.account_id JOIN providers v ON a.provider_id=v.id JOIN profiles p ON p.account_id=a.id WHERE v.status='builtin' AND pending=0 ORDER BY used DESC,a.rowid DESC")?;
         let result = stmt
             .query_map([], |r| {
                 Ok(Entry {
@@ -54,6 +109,8 @@ PRAGMA user_version=3;")?;
                     folder: r.get(3)?,
                     star: r.get(4)?,
                     used: r.get(5)?,
+                    oauth: r.get(7)?,
+                    expires: r.get(8)?,
                     tag: format!("#{:02}", r.get::<_, i64>(6)?),
                 })
             })?
@@ -193,5 +250,20 @@ fn subject_cannot_be_replaced_or_attached_to_wrong_provider() -> Result<()> {
     assert!(db.match_or_bind(a, &x)?);
     drop(db);
     std::fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn identity_link_is_atomic() -> Result<()> {
+    let mut c = Catalog::memory()?;
+    let a = c.link(None, "A", "client1", 300, 1)?;
+    let b = c.link(None, "B", "client2", 300, 2)?;
+    assert_ne!(a, b);
+    assert!(c.link(Some(a), "B", "client1", 300, 3).is_err());
+    assert_eq!(c.link(None, "A", "client3", 400, 4)?, a);
+    assert_eq!(c.entries()?.len(), 2);
+    assert_eq!(c.registration(a)?.as_deref(), Some("client3"));
+    c.retire(Some(a))?;
+    assert!(c.registration(a)?.is_none());
     Ok(())
 }

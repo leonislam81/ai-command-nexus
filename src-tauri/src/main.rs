@@ -3,6 +3,8 @@
 #[cfg(windows)]
 mod desktop04;
 #[cfg(windows)]
+mod oauth;
+#[cfg(windows)]
 mod verify;
 fn main() {
     #[cfg(windows)]

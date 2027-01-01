@@ -1599,22 +1599,10 @@ pub mod desktop_browser_login {
     }
     #[cfg(windows)]
     {
-      use std::os::windows::process::CommandExt;
-      const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-      let out = std::process::Command::new("reg")
-        .args([
-          "query",
-          r"HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
-          "/v",
-          "ProgId",
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-      if !out.status.success() {
-        return None;
-      }
-      let text = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
+      let text = windows_registry::CURRENT_USER
+        .open(r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice").ok()?
+        .get_string("ProgId").ok()?
+        .to_ascii_lowercase();
       if text.contains("chrome") {
         Some("chrome".to_string())
       } else if text.contains("msedge") || text.contains("edge") {

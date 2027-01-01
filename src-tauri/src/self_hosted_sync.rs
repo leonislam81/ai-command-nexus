@@ -357,34 +357,11 @@ fn read_platform_hardware_seed() -> Option<(&'static str, String)> {
 
 #[cfg(windows)]
 fn read_platform_hardware_seed() -> Option<(&'static str, String)> {
-  use std::os::windows::process::CommandExt;
-  const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-  let out = std::process::Command::new("reg")
-    .args([
-      "query",
-      r"HKLM\SOFTWARE\Microsoft\Cryptography",
-      "/v",
-      "MachineGuid",
-    ])
-    .creation_flags(CREATE_NO_WINDOW)
-    .output()
-    .ok()?;
-  if !out.status.success() {
-    return None;
-  }
-  let stdout = String::from_utf8_lossy(&out.stdout);
-  for line in stdout.lines() {
-    if !line.contains("MachineGuid") {
-      continue;
-    }
-    if let Some(val) = line.split_whitespace().last() {
-      let cleaned = val.trim().to_ascii_lowercase();
-      if cleaned.len() >= 8 {
-        return Some(("win", cleaned));
-      }
-    }
-  }
-  None
+  let value = windows_registry::LOCAL_MACHINE
+    .open(r"SOFTWARE\Microsoft\Cryptography").ok()?
+    .get_string("MachineGuid").ok()?;
+  let cleaned = value.trim().to_ascii_lowercase();
+  (cleaned.len() >= 8).then_some(("win", cleaned))
 }
 
 #[cfg(all(not(target_os = "macos"), not(windows), not(mobile)))]

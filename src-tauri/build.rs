@@ -221,6 +221,12 @@ fn inject_local_build_env() {
 }
 
 fn main() {
+  // MinGW otherwise tries to export every symbol from the desktop DLL.
+  if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+    && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+  {
+    println!("cargo:rustc-cdylib-link-arg=-Wl,--exclude-all-symbols");
+  }
   inject_local_build_env();
   if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
     let out_dir = std::env::var("OUT_DIR").expect("missing OUT_DIR");

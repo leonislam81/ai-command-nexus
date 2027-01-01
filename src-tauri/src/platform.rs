@@ -4737,29 +4737,16 @@ fn ensure_cue_callback_scheme_registered(app_data_dir: &Path) -> Result<(), Stri
 
 #[cfg(windows)]
 fn ensure_cue_callback_scheme_registered(_app_data_dir: &Path) -> Result<(), String> {
-  use std::os::windows::process::CommandExt;
-
-  const CREATE_NO_WINDOW: u32 = 0x0800_0000;
   let exe = std::env::current_exe().map_err(|e| format!("PathFailed: {e}"))?;
   let cmd_val = format!("\"{}\" --cue-callback \"%1\"", exe.display());
-
-  let cmds: [&[&str]; 3] = [
-    &["add", r"HKCU\Software\Classes\cuedev", "/ve", "/d", "URL:Cue Auth Callback", "/f"],
-    &["add", r"HKCU\Software\Classes\cuedev", "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f"],
-    &["add", r"HKCU\Software\Classes\cuedev\shell\open\command", "/ve", "/d", &cmd_val, "/f"],
-  ];
-  for args in cmds {
-    let out = std::process::Command::new("reg.exe")
-      .creation_flags(CREATE_NO_WINDOW)
-      .args(args)
-      .output()
-      .map_err(|e| format!(" Windows Failed: {e}"))?;
-    if !out.status.success() {
-      let err = String::from_utf8_lossy(&out.stderr);
-      return Err(format!(" cuedev:// Failed: {}", err.trim()));
-    }
-  }
-  Ok(())
+  windows_registry::CURRENT_USER
+    .create(r"Software\Classes\cuedev")
+    .and_then(|scheme| {
+      scheme.set_string("", "URL:Cue Auth Callback")?;
+      scheme.set_string("URL Protocol", "")?;
+      scheme.create(r"shell\open\command")?.set_string("", cmd_val)
+    })
+    .map_err(|e| format!("cuedev:// registration failed: {e}"))
 }
 
 #[cfg(all(desktop, not(any(target_os = "macos", windows))))]

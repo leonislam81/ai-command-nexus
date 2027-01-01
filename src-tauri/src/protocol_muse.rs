@@ -4908,10 +4908,30 @@ fn muse_text_promises_async_media(text: &str) -> bool {
     return false;
   }
   const KEYWORDS: &[&str] = &[
-    "Me",
-    "Done",
-    "Session",
-    "Regenerate",
+    "生成好我直接",
+    "生成好后",
+    "生成完成后",
+    "做好了发给你",
+    "做好发给你",
+    "好了发给你",
+    "发到这里",
+    "发到会话",
+    "直接把",
+    "重新生成",
+    "正在生成",
+    "正在渲染",
+    "正在制作",
+    "开始生成",
+    "开始渲染",
+    "生成中",
+    "渲染中",
+    "处理中",
+    "已提交",
+    "排队中",
+    "请稍等",
+    "请稍候",
+    "稍等",
+    "稍后发",
     "generating",
     "rendering",
     "will send",
@@ -4919,7 +4939,8 @@ fn muse_text_promises_async_media(text: &str) -> bool {
     "once ready",
     "when it's ready",
     "as soon as",
-    "queued"];
+    "queued",
+  ];
   KEYWORDS.iter().any(|kw| lower.contains(kw))
 }
 
@@ -9113,7 +9134,7 @@ mod tests {
       "resources": [
         { "kind": "image", "uri": "sandbox://workspace/top_res.png", "mime_type": "image/png" }
       ],
-      "display_text": "Done: ![](sandbox://workspace/display_img.png)"
+      "display_text": "完成：![南极](sandbox://workspace/display_img.png)"
     });
     let mut top_cands = collect_muse_media_candidates(top_ev.get("resources").unwrap());
     top_cands.extend(collect_markdown_relative_daemon_images(
@@ -9143,7 +9164,7 @@ mod tests {
             },
             {
               "type": "text",
-              "text": "Image: ![preview](sandbox://workspace/md_sandbox.png)"
+              "text": "图片如下：![preview](sandbox://workspace/md_sandbox.png)"
             }
           ]
         }
@@ -9164,8 +9185,8 @@ mod tests {
     assert!(paths.contains(&"workspace/tool_res.png"));
     assert!(paths.contains(&"workspace/md_sandbox.png"));
     assert_eq!(
-      strip_muse_sandbox_markdown_placeholders("\n\n![img](sandbox://workspace/a.png)\n\n\n"),
-      "\n\n"
+      strip_muse_sandbox_markdown_placeholders("生成好了\n\n![img](sandbox://workspace/a.png)\n\n\n想要换个风格吗"),
+      "生成好了\n\n想要换个风格吗"
     );
   }
 
@@ -9321,10 +9342,10 @@ mod tests {
       post_deny_resume: false,
     };
 
-    assert!(append_muse_bubble_text(&mut state, Some("m1"), ". ", &None));
+    assert!(append_muse_bubble_text(&mut state, Some("m1"), "做好了发给你。", &None));
     assert!(muse_turn_still_working(&serde_json::json!({}), &state));
     // Re-sending same bubble id must not duplicate
-    assert!(!append_muse_bubble_text(&mut state, Some("m1"), ". ", &None));
+    assert!(!append_muse_bubble_text(&mut state, Some("m1"), "做好了发给你。", &None));
 
     // Root agent idle status omitting count resets active_subagent_count back to 0
     assert!(muse_turn_still_working(&serde_json::json!({}), &state));
@@ -9334,9 +9355,9 @@ mod tests {
     );
     assert_eq!(next_code, "idle");
     assert_eq!(state.active_subagent_count, 0);
-    assert!(append_muse_bubble_text(&mut state, Some("m2"), ",  PDF. ", &None));
+    assert!(append_muse_bubble_text(&mut state, Some("m2"), "做好了，简单单页 PDF。", &None));
     assert!(!muse_turn_still_working(&serde_json::json!({}), &state));
-    assert_eq!(state.reply_text, ". \n\n,  PDF. ");
+    assert_eq!(state.reply_text, "做好了发给你。\n\n做好了，简单单页 PDF。");
 
     // Non-waiting activity_code (e.g. "responding") with active_subagent_count == 0 must not hang turn
     state.last_activity_code = "responding".to_string();
@@ -9444,16 +9465,16 @@ mod tests {
     let hist = serde_json::json!({
       "data": {
         "chat_events": [
-          { "role": "user", "node_id": "node-old", "display_text": "" },
-          { "role": "assistant", "message_id": "msg-old", "display_text": "" },
-          { "role": "user", "node_id": "node-cur", "display_text": "" },
-          { "role": "assistant", "message_id": "msg-cur-1", "payload": { "display_text": "" } },
+          { "role": "user", "node_id": "node-old", "display_text": "上一轮问题" },
+          { "role": "assistant", "message_id": "msg-old", "display_text": "上一轮旧回复" },
+          { "role": "user", "node_id": "node-cur", "display_text": "这一轮问题" },
+          { "role": "assistant", "message_id": "msg-cur-1", "payload": { "display_text": "第一段回复" } },
           {
             "role": "assistant",
             "message_id": "msg-cur-2",
             "content": [
-              { "type": "thinking", "text": "Ignore" },
-              { "type": "text", "text": "" }
+              { "type": "thinking", "text": "内部思考忽略" },
+              { "type": "text", "text": "第二段结论" }
             ]
           }
         ]
@@ -9462,7 +9483,7 @@ mod tests {
 
     assert_eq!(
       extract_current_turn_history_reply_text(&hist, "node-cur"),
-      "\n\n"
+      "第一段回复\n\n第二段结论"
     );
     assert_eq!(extract_current_turn_history_reply_text(&hist, "node-missing"), "");
     assert_eq!(extract_current_turn_history_reply_text(&hist, ""), "");
@@ -9601,13 +9622,13 @@ mod tests {
             "node_id": "req-node-1",
             "message_id": "u1",
             "metadata": { "root_message_execution_id": "exec-1" },
-            "content": "5"
+            "content": "生成一段5秒高清视频"
           },
           {
             "role": "assistant",
             "message_id": "a1",
             "metadata": { "root_message_execution_id": "exec-1" },
-            "content": ", Regenerate, MeAttachment. "
+            "content": "好，这次重新生成一版，生成好我直接把新的视频附件发到这里。"
           },
           {
             "role": "assistant",
@@ -9617,17 +9638,17 @@ mod tests {
             "attachments": [
               { "type": "video", "video_path": "workspace/output/rain_train.mp4" }
             ],
-            "content": "Done. "
+            "content": "视频已经生成完成。"
           }
         ]
       }
     });
 
     assert!(muse_text_promises_async_media(
-      ", Regenerate, MeAttachment. "
+      "好，这次重新生成一版，生成好我直接把新的视频附件发到这里。"
     ));
     let (text, cands) = collect_studio_history_candidates_and_text(&hist, "req-node-1");
-    assert!(text.contains("Done"));
+    assert!(text.contains("视频已经生成完成"));
     assert_eq!(cands.len(), 1);
     assert_eq!(cands[0].kind, "video");
     assert!(matches!(
@@ -9646,7 +9667,7 @@ mod tests {
             "event": "message.assistant",
             "payload": {
               "attachments": [{ "type": "video", "video_path": "workspace/output/final_clip.mp4" }],
-              "content": ". "
+              "content": "新视频已生成。"
             }
           },
           {
@@ -9654,21 +9675,21 @@ mod tests {
             "event": "message.user",
             "payload": {
               "client_node_id": "req-desc-1",
-              "content": ""
+              "content": "生成新视频"
             }
           },
           {
             "seq": 10,
             "event": "message.assistant",
             "payload": {
-              "content": ""
+              "content": "旧轮次回复"
             }
           }
         ]
       }
     });
     let (text, cands) = collect_studio_history_candidates_and_text(&desc_hist, "req-desc-1");
-    assert_eq!(text, ". ");
+    assert_eq!(text, "新视频已生成。");
     assert_eq!(cands.len(), 1);
     assert_eq!(cands[0].kind, "video");
     assert!(matches!(
@@ -9679,21 +9700,21 @@ mod tests {
     let no_node_hist = serde_json::json!({
       "data": {
         "chat_events": [
-          { "seq": 1, "role": "user", "node_id": "earlier", "content": "" },
-          { "seq": 2, "role": "assistant", "content": "" },
-          { "seq": 3, "role": "user", "content": " node_id " },
+          { "seq": 1, "role": "user", "node_id": "earlier", "content": "旧请求" },
+          { "seq": 2, "role": "assistant", "content": "旧回复" },
+          { "seq": 3, "role": "user", "content": "当前无 node_id 回显的请求" },
           {
             "seq": 4,
             "role": "assistant",
             "attachments": [{ "type": "video", "video_path": "workspace/output/latest_clip.mp4" }],
-            "content": "New. "
+            "content": "最新版本已送达。"
           }
         ]
       }
     });
     assert!(muse_history_turn_window(&no_node_hist, "unmatched-req-id").is_none());
     let (latest_text, latest_cands) = collect_studio_latest_turn_candidates_and_text(&no_node_hist);
-    assert_eq!(latest_text, "New. ");
+    assert_eq!(latest_text, "最新版本已送达。");
     assert_eq!(latest_cands.len(), 1);
     assert_eq!(latest_cands[0].kind, "video");
   }

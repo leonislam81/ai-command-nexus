@@ -39,7 +39,7 @@ use tokio::sync::Mutex;
 use url::Url;
 use uuid::Uuid;
 
-pub const APP_TITLE: &str = "Headquarter";
+pub const APP_TITLE: &str = "Orvian";
 const MAX_GROUP_MEMBERS: usize = 30;
 const BROWSER_LOGIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
 const REVIEW_INLINE_CHAR_LIMIT: usize = 1200;
@@ -291,14 +291,16 @@ fn evaluate_account_quota(acc: &AccountRecord) -> AccountQuotaEval {
         || is_quota_value_low(extra_val));
     let extra_is_cap = d.extra_label.as_deref().is_some_and(|lbl| {
       let lower = lbl.to_ascii_lowercase();
-      lbl.contains("Monthly")
+      lbl.contains("月上限")
+        || lbl.contains("周上限")
         || lbl.contains("Wk")
         || lower.contains("monthly")
         || lower.contains("weekly")
     });
 
     if extra_is_cap {
-      if plan_depleted && extra_depleted {
+      // A weekly or monthly cap is a second limit, not a reserve balance.
+      if plan_depleted || extra_depleted {
         return AccountQuotaEval {
           depleted: true,
           sticky_ok: false,
@@ -2064,7 +2066,7 @@ impl SessionManager {
     let mut chars = trimmed.chars();
     let head: String = chars.by_ref().take(80).collect();
     if chars.next().is_some() {
-      format!("{head}...")
+      format!("{head}…")
     } else {
       head
     }

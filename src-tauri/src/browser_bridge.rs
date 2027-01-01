@@ -467,6 +467,11 @@ pub fn assess_action_risk(action: &BrowserAction, snapshot: &PageSnapshot) -> Ri
         .to_ascii_lowercase();
         const SENSITIVE_KEYWORDS: &[&str] = &[
           "pay",
+          "付款",
+          "支付",
+          "购买",
+          "পেমেন্ট",
+          "কিনুন",
           "checkout",
           "purchase",
           "buy now",
@@ -2788,9 +2793,9 @@ mod tests {
 
   #[test]
   fn parse_browser_action_supports_fenced_and_raw_json() {
-    let fenced = "Me. \n```browser_action\n{\"type\":\"click\",\"elementId\":\"e3\"}\n```";
+    let fenced = "我先点击搜索框。\n```browser_action\n{\"type\":\"click\",\"elementId\":\"e3\"}\n```";
     let (thought, act) = parse_browser_action(fenced).expect("should parse fenced");
-    assert_eq!(thought, "Me. ");
+    assert_eq!(thought, "我先点击搜索框。");
     assert_eq!(
       act,
       BrowserAction::Click {
@@ -2798,9 +2803,9 @@ mod tests {
       }
     );
 
-    let raw = " {\"type\":\"type\",\"elementId\":\"e5\",\"text\":\"hello\",\"pressEnter\":true}";
+    let raw = "正在输入关键词 {\"type\":\"type\",\"elementId\":\"e5\",\"text\":\"hello\",\"pressEnter\":true}";
     let (thought2, act2) = parse_browser_action(raw).expect("should parse trailing json");
-    assert_eq!(thought2, "");
+    assert_eq!(thought2, "正在输入关键词");
     assert_eq!(
       act2,
       BrowserAction::Type {
@@ -2811,7 +2816,7 @@ mod tests {
       }
     );
 
-    assert!(parse_browser_action(", ").is_none());
+    assert!(parse_browser_action("纯文本回复，没有任何动作").is_none());
   }
 
   #[test]
@@ -2829,13 +2834,13 @@ mod tests {
         PageElementInfo {
           id: "e2".to_string(),
           tag: "button".to_string(),
-          text: "".to_string(),
+          text: "立即购买并付款".to_string(),
           ..Default::default()
         },
         PageElementInfo {
           id: "e3".to_string(),
           tag: "button".to_string(),
-          text: "".to_string(),
+          text: "下一页".to_string(),
           ..Default::default()
         },
       ],
@@ -2854,6 +2859,12 @@ mod tests {
       )
       .requires_approval
     );
+    for label in ["Pay now", "পেমেন্ট", "立即购买并付款"] {
+      let mut checkout = snap.clone();
+      checkout.elements[1].text = label.to_string();
+      let action = BrowserAction::Click { element_id: "e2".to_string() };
+      assert!(assess_action_risk(&action, &checkout).requires_approval);
+    }
     assert!(
       assess_action_risk(
         &BrowserAction::Click {
@@ -2918,7 +2929,7 @@ mod tests {
       .requires_approval
     );
 
-    let key_act = " ESC Close\n```browser_action\n{\"type\":\"press_key\",\"key\":\"Escape\",\"modifiers\":[\"Shift\"]}\n```";
+    let key_act = "按 ESC 关闭弹窗\n```browser_action\n{\"type\":\"press_key\",\"key\":\"Escape\",\"modifiers\":[\"Shift\"]}\n```";
     let (_, parsed_key) = parse_browser_action(key_act).expect("should parse press_key");
     assert_eq!(
       parsed_key,
@@ -2928,22 +2939,22 @@ mod tests {
       }
     );
 
-    let save_act = "Save to notebook\n{\"type\":\"save_note\",\"title\":\"TestNote\",\"content\":\"\",\"tags\":[\"Web\"]}";
+    let save_act = "保存到笔记本\n{\"type\":\"save_note\",\"title\":\"测试笔记\",\"content\":\"正文内容\",\"tags\":[\"网页\"]}";
     let (_, parsed_save) = parse_browser_action(save_act).expect("should parse save_note");
     assert_eq!(
       parsed_save,
       BrowserAction::SaveNote {
-        title: "TestNote".to_string(),
-        content: "".to_string(),
-        tags: vec!["Web".to_string()],
+        title: "测试笔记".to_string(),
+        content: "正文内容".to_string(),
+        tags: vec!["网页".to_string()],
         append_to: None,
       }
     );
 
-    let prompt = build_react_prompt(" IP ", 1, 10, &[], &snap);
-    assert!(!prompt.contains("Browser"));
-    assert!(!prompt.contains(" Chrome"));
-    assert!(prompt.contains(" IP "));
+    let prompt = build_react_prompt("添加 IP 白名单", 1, 10, &[], &snap);
+    assert!(!prompt.contains("浏览器伴侣"));
+    assert!(!prompt.contains("操控用户的 Chrome"));
+    assert!(prompt.contains("添加 IP 白名单"));
     assert!(prompt.contains("\"type\":\"click\""));
 
     let ver = bundled_extension_version();

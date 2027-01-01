@@ -1282,7 +1282,7 @@ mod tests {
       null,
       [[
         "rc_ghi",
-        [", Me Gemini! \nhttp://googleusercontent.com/image_collection/12345"],
+        ["你好，我是 Gemini！\nhttp://googleusercontent.com/image_collection/12345"],
         null,
         null,
         null,
@@ -1302,7 +1302,7 @@ mod tests {
     assert_eq!(parsed.cid.as_deref(), Some("c_abc"));
     assert_eq!(parsed.rid.as_deref(), Some("r_def"));
     assert_eq!(parsed.rcid.as_deref(), Some("rc_ghi"));
-    assert_eq!(parsed.text.as_deref(), Some(", Me Gemini! "));
+    assert_eq!(parsed.text.as_deref(), Some("你好，我是 Gemini！"));
     assert_eq!(parsed.media.len(), 1);
     assert_eq!(parsed.media[0].url, "https://lh3.googleusercontent.com/gg/GEN123");
   }

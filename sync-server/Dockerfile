@@ -10,7 +10,7 @@ FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
     && useradd -r -u 10001 -m headquarter \
     && mkdir -p /data && chown -R headquarter:headquarter /data
-COPY --from=builder /app/target/release/headquarter-sync-server /usr/local/bin/headquarter-sync-server
+COPY --from=builder /app/target/release/ai-command-nexus-sync-server /usr/local/bin/headquarter-sync-server
 USER headquarter
 WORKDIR /data
 ENV BIND_ADDR=0.0.0.0:8787

@@ -22,7 +22,7 @@ pub fn build_note_index_prompt(notes: &[NoteRecord]) -> String {
 
   let mut lines = Vec::new();
   if sorted.is_empty() {
-    lines.push("(Notes)".to_string());
+    lines.push("Notebook is empty".to_string());
   } else {
     for note in sorted.into_iter().take(30) {
       let tags_str = if note.tags.is_empty() {
@@ -294,7 +294,7 @@ mod tests {
       id: id.to_string(),
       title: title.to_string(),
       content: content.to_string(),
-      tags: vec!["".to_string()],
+      tags: vec!["架构".to_string()],
       pinned,
       source_label: None,
       created_at_ms: 100,
@@ -305,53 +305,53 @@ mod tests {
   #[test]
   fn build_index_empty_and_non_empty() {
     let empty = build_note_index_prompt(&[]);
-    assert!(empty.contains("(Notes)"));
+    assert!(empty.contains("Notebook is empty"));
     assert!(empty.contains("```note_action"));
 
     let notes = vec![
-      sample_note("11111111-aaaa-bbbb-cccc-000000000001", "Note", "", false, 300),
-      sample_note("22222222-aaaa-bbbb-cccc-000000000002", "PinNote", "Pin\n", true, 200),
+      sample_note("11111111-aaaa-bbbb-cccc-000000000001", "普通笔记", "普通正文", false, 300),
+      sample_note("22222222-aaaa-bbbb-cccc-000000000002", "置顶笔记", "置顶内容\n第二行", true, 200),
     ];
     let idx = build_note_index_prompt(&notes);
-    let pin_pos = idx.find("PinNote").unwrap();
-    let norm_pos = idx.find("Note").unwrap();
+    let pin_pos = idx.find("置顶笔记").unwrap();
+    let norm_pos = idx.find("普通笔记").unwrap();
     assert!(pin_pos < norm_pos);
-    assert!(idx.contains("[id:22222222-aaaa-bbbb-cccc-000000000002] ★ PinNote #"));
+    assert!(idx.contains("[id:22222222-aaaa-bbbb-cccc-000000000002] ★ 置顶笔记 #架构"));
   }
 
   #[test]
   fn parse_single_array_envelope_and_limit() {
     let reply = r#"
-, : 
+好的，已记录：
 
 ```NOTE_ACTION
-{"action":"create","title":"","content":"\n","tags":[""],"pinned":true}
+{"action":"create","title":"会议纪要","content":"第一条\n第二条","tags":["会议"],"pinned":true}
 ```
 
-Ignore json: 
+忽略普通 json：
 ```json
-{"action":"delete","title":""}
+{"action":"delete","title":"不应该被解析"}
 ```
 
 ```note_action
 [
-  {"kind":"append","noteId":"abc12345","body":""},
-  {"op":"replace","title":"","text":""},
+  {"kind":"append","noteId":"abc12345","body":"追加一行"},
+  {"op":"replace","title":"旧标题","text":"新正文"},
   {"action":"delete","note_id":"del999"},
-  {"action":"read","title":""},
-  {"action":"create","title":"","content":"ignore"}
+  {"action":"read","title":"参考资料"},
+  {"action":"create","title":"第六条应被截断","content":"ignore"}
 ]
 ```
 "#;
     let parsed = parse_note_actions(reply);
     assert_eq!(parsed.len(), 5);
     assert_eq!(parsed[0].kind, AiNoteActionKind::Create);
-    assert_eq!(parsed[0].title.as_deref(), Some(""));
+    assert_eq!(parsed[0].title.as_deref(), Some("会议纪要"));
     assert_eq!(parsed[0].pinned, Some(true));
 
     assert_eq!(parsed[1].kind, AiNoteActionKind::Append);
     assert_eq!(parsed[1].note_id.as_deref(), Some("abc12345"));
-    assert_eq!(parsed[1].content.as_deref(), Some(""));
+    assert_eq!(parsed[1].content.as_deref(), Some("追加一行"));
 
     assert_eq!(parsed[2].kind, AiNoteActionKind::Replace);
     assert_eq!(parsed[3].kind, AiNoteActionKind::Delete);

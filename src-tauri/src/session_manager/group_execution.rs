@@ -2700,10 +2700,10 @@ impl SessionManager {
     }
     let stripped = Self::strip_routing_mentions(trimmed, members);
     let body = stripped
-      .replace("@Me", "")
-      .replace(" @Me", "")
-      .replace("@Me", "")
-      .trim_matches(|c: char| c.is_whitespace() || matches!(c, '.' | '.' | ',' | ',' | '!' | '!' | ':' | ':'))
+      .replace("请回复@我", "")
+      .replace("请回复 @我", "")
+      .replace("请@我", "")
+      .trim_matches(|c: char| c.is_whitespace() || matches!(c, '。' | '.' | '，' | ',' | '！' | '!' | '：' | ':'))
       .trim()
       .to_string();
     if body.chars().count() > 60 {
@@ -2713,15 +2713,26 @@ impl SessionManager {
       return true;
     }
     let low = body.to_ascii_lowercase();
-    let has_ack = [
-      "ok", "noted", "roger", "ack", "got it", "received", "confirmed"]
+    let english_ack = low.split(|c: char| !c.is_ascii_alphabetic()).any(|word|
+      matches!(word, "ok" | "okay" | "noted" | "roger" | "ack" | "received" | "confirmed")
+    ) || low.contains("got it");
+    let has_ack = english_ack || [
+      "收到", "已收到", "好的", "明白", "了解", "记下了", "知道了", "没问题",
+      "待复检", "待帧检", "等结果", "等复检", "不重复生成",
+      "বুঝেছি", "পেয়েছি", "ঠিক আছে",
+    ]
     .iter()
     .any(|kw| low.contains(kw));
     if !has_ack {
       return false;
     }
     let has_work_action = [
-      "Done", "Manage"]
+      "已完成", "已生成", "已修复", "已修改", "重做", "修改", "退回",
+      "不对", "有误", "错误", "重新", "改成", "调整", "新增", "补充",
+      "问题", "缺陷", "建议", "通过", "不合格",
+      "done", "manage", "fix", "change", "error", "redo", "update", "review", "adjust",
+      "সংশোধন", "পরিবর্তন", "ভুল", "সমস্যা",
+    ]
     .iter()
     .any(|kw| low.contains(kw));
     !has_work_action

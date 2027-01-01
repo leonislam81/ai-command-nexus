@@ -797,7 +797,7 @@ pub fn parse_lan_target(
     .parse()
     .map_err(|_| " IPv4 ".to_string())?;
   if !(ip.is_private() || ip.is_loopback() || ip.is_link_local()) {
-    return Err(", SyncAllowThis device IPv4 ".to_string());
+    return Err("LAN sync requires a private, loopback or link-local IPv4 address.".to_string());
   }
   let port: u16 = port_str
     .trim()
@@ -2594,13 +2594,14 @@ mod tests {
   #[test]
   fn parse_lan_target_supports_sync_uri_and_rejects_public_ip() {
     let (ip, port, pass) =
-      parse_lan_target("maam-sync://192.168.1.25:54321#123456", "").expect("parse uri");
+      parse_lan_target("maam-sync://192.168.1.25:54321#12345678", "").expect("parse uri");
     assert_eq!(ip, Ipv4Addr::new(192, 168, 1, 25));
     assert_eq!(port, 54321);
-    assert_eq!(pass, "123456");
+    assert_eq!(pass, "12345678");
+    assert!(parse_lan_target("192.168.1.25:54321", "1234567").is_err());
 
-    let err = parse_lan_target("8.8.8.8:8080", "123456").unwrap_err();
-    assert!(err.contains(""));
+    let err = parse_lan_target("8.8.8.8:8080", "12345678").unwrap_err();
+    assert!(err.contains("private"));
   }
 
   #[test]

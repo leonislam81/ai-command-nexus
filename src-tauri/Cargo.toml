@@ -1,3 +1,8 @@
+[workspace]
+members = ["crates/orvian-core"]
+exclude = ["plugins/account-session"]
+resolver = "2"
+
 [package]
 name = "ai-command-nexus"
 version = "1.0.0"
@@ -12,6 +17,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "=2.7.5", features = [] }
 
 [dependencies]
+orvian-core = { path = "crates/orvian-core" }
 tauri = { version = "=2.12.6", features = [] }
 tauri-plugin-account-session = { path = "plugins/account-session" }
 serde = { version = "1", features = ["derive"] }

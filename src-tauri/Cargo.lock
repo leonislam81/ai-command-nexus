@@ -88,6 +88,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-web-kit",
  "open",
+ "orvian-core",
  "pbkdf2",
  "qrcode",
  "quick-xml 0.37.5",
@@ -3702,6 +3703,17 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "orvian-core"
+version = "2.0.0-alpha.1"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "url",
+ "uuid",
 ]
 
 [[package]]

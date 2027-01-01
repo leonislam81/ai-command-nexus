@@ -3768,8 +3768,9 @@ fn save_desktop_window_state(win: &tauri::Window, path: &std::path::Path) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   let _ = rustls::crypto::ring::default_provider().install_default();
+  let context = tauri::generate_context!();
   #[cfg(desktop)]
-  if try_forward_cue_callback_from_cli() {
+  if context.config().identifier != orvian_core::PREVIEW_ID && try_forward_cue_callback_from_cli() {
     return;
   }
 
@@ -4386,7 +4387,7 @@ pub fn run() {
       export_diagnostic_bundle,
       submit_diagnostic_report,
     ])
-    .build(tauri::generate_context!())
+    .build(context)
     .expect("error while building tauri application")
     .run(|app_handle, event| {
       if matches!(event, tauri::RunEvent::Exit) {

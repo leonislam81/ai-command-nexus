@@ -331,6 +331,10 @@ impl SessionManager {
 
   #[cfg(desktop)]
   pub(super) async fn ensure_cue_listener(self: &Arc<Self>, app: &AppHandle) -> Result<(), String> {
+    // A preview build must not replace the installed release's cuedev:// handler.
+    if app.config().identifier == orvian_core::PREVIEW_ID {
+      return Err("Legacy Cue callback is unavailable in the preview.".to_string());
+    }
     let app_data_dir = { self.inner.lock().await.app_data_dir.clone() };
     let mgr = Arc::clone(self);
     let app_handle = app.clone();

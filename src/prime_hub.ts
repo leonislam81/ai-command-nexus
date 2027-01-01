@@ -1,3 +1,5 @@
+import { bindStudio, studio } from "./studio";
+import "./orvian.css";
 import type { AccountKey, AccountRecord, ManagerSnapshot, ProviderInfo } from "./types";
 
 export type PrimeCategory = "all" | "work" | "personal" | "research" | "creator";
@@ -515,9 +517,9 @@ export function renderPrimeHomeView(
           ? `
         <header class="ph-mobile-topbar">
           <div class="ph-brand-lockup">
-            <img src="/headquarter-logo-rounded.png" alt="Headquarter" class="ph-app-mark" draggable="false" />
+            <img src="/orvian.svg" alt="Orvian" class="ph-app-mark" draggable="false" />
             <div>
-              <div class="ph-app-title">Headquarter</div>
+              <div class="ph-app-title">Orvian</div>
               <div class="ph-app-subtitle">All AI accounts, one workspace</div>
             </div>
           </div>
@@ -528,24 +530,11 @@ export function renderPrimeHomeView(
         </header>
       `
           : `
-        <header class="ph-desktop-header">
-          <div class="ph-brand-lockup">
-            <img src="/headquarter-logo-rounded.png" alt="Headquarter" class="ph-app-mark" draggable="false" />
-            <div>
-              <h1 class="ph-desktop-title">Prime Workspace</h1>
-              <p class="ph-desktop-sub">Unlimited isolated AI accounts · Muse, ChatGPT, Gemini, Claude, DeepSeek, Grok &amp; Manus</p>
-            </div>
-          </div>
-          <div class="ph-topbar-actions">
-            <span class="ph-unlimited-badge">∞ Unlimited · Free</span>
-            <button class="ph-btn ph-btn-ghost" data-ph-action="lock" type="button">${ICON_PH_LOCK}<span>${pinEnabled ? "Lock Now" : "Privacy Lock"}</span></button>
-            <button class="ph-btn ph-btn-primary" data-ph-action="add-account" type="button">${ICON_PH_PLUS}<span>Add Account</span></button>
-          </div>
-        </header>
-      `
+        `
       }
 
       <div class="ph-scroll mobile-im-scroll">
+        ${variant === "desktop" ? studio(connected, platforms) : `
         <section class="ph-hero-card">
           <div class="ph-hero-head">
             <div>
@@ -576,6 +565,7 @@ export function renderPrimeHomeView(
           </div>
         </section>
 
+        `}
         ${
           quickAddPickerOpen
             ? `
@@ -1048,10 +1038,10 @@ export function renderPrivacyLockOverlay(): string {
     .join("");
   const digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"];
   return `
-    <div class="ph-lock-overlay" role="dialog" aria-modal="true" aria-label="Headquarter Privacy Lock">
+    <div class="ph-lock-overlay" role="dialog" aria-modal="true" aria-label="Orvian Privacy Lock">
       <div class="ph-lock-card">
-        <img src="/headquarter-logo-rounded.png" alt="Headquarter" class="ph-lock-logo" draggable="false" />
-        <h2 class="ph-lock-title">Headquarter Locked</h2>
+        <img src="/orvian.svg" alt="Orvian" class="ph-lock-logo" draggable="false" />
+        <h2 class="ph-lock-title">Orvian Locked</h2>
         <p class="ph-lock-sub">Enter your 4-digit PIN to unlock your AI sessions</p>
         <div class="ph-pin-dots">${dots}</div>
         ${privacyPinError ? `<div class="ph-pin-err">${escapeHtml(privacyPinError)}</div>` : `<div class="ph-pin-err-spacer"></div>`}
@@ -1140,15 +1130,21 @@ async function copyToClipboard(text: string): Promise<boolean> {
     ta.style.opacity = "0";
     document.body.appendChild(ta);
     ta.select();
-    document.execCommand("copy");
-    ta.remove();
-    return true;
+    try { return document.execCommand("copy"); } finally { ta.remove(); }
   } catch {
     return false;
   }
 }
 
 export function bindPrimeHubEvents(state: ManagerSnapshot, cb: PrimeHubCallbacks): void {
+  bindStudio(copyToClipboard, (value) => {
+    if (broadcastRunning) return "Wait for the active broadcast to finish.";
+    if (broadcastPrompt.trim() && broadcastPrompt !== value &&
+        !window.confirm("Replace the existing Broadcast draft?")) return "Original draft kept.";
+    broadcastPrompt = value;
+    cb.openTab("broadcast");
+    return "";
+  });
   const providerMap = new Map(state.providers.map((p) => [p.id, p]));
 
   // Category filter buttons

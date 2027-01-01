@@ -1916,7 +1916,7 @@ impl SessionManager {
               "Allow desktop control? / কম্পিউটার কন্ট্রোলের অনুমতি দেবেন?\n\nCommand / কমান্ড:\n{}",
               need_confirm_labels.join("\n")
             ))
-            .title("Headquarter Desktop Control")
+            .title("Orvian Desktop Control")
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom(
               "Allow / অনুমতি".to_string(),

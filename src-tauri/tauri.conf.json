@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AI Command Nexus",
+  "productName": "Orvian",
   "version": "1.0.0",
   "identifier": "com.aicommandnexus.app",
   "build": {
@@ -17,7 +17,7 @@
   },
   "bundle": {
     "active": true,
-    "shortDescription": "AI Command Nexus \u2014 secure multi-AI account & orchestration workspace",
+    "shortDescription": "Orvian \u2014 secure multi-AI account & orchestration workspace",
     "targets": [
       "dmg",
       "nsis"
@@ -27,8 +27,8 @@
     },
     "windows": {
       "nsis": {
-        "installerIcon": "icons/icon.ico",
-        "uninstallerIcon": "icons/icon.ico",
+        "installerIcon": "icons/orvian.ico",
+        "uninstallerIcon": "icons/orvian.ico",
         "template": "nsis/installer.nsi"
       }
     },
@@ -39,11 +39,12 @@
       "minimumSystemVersion": "16.0"
     },
     "icon": [
+      "icons/orvian.png",
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
-      "icons/icon.ico"
+      "icons/orvian.ico"
     ]
   }
 }

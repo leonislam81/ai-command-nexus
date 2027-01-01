@@ -1373,9 +1373,9 @@ async fn set_app_language(
   #[cfg(desktop)]
   {
     let (toggle, quit, tooltip) = if english {
-      ("Show / Hide Window", "Quit AI Command Nexus", "AI Command Nexus — Multi-AI Command Center")
+      ("Show / Hide Window", "Quit Orvian", "Orvian — Multi-AI Command Center")
     } else {
-      ("উইন্ডো দেখান / লুকান", "AI Command Nexus বন্ধ করুন", "AI Command Nexus — Multi-AI Command Center")
+      ("উইন্ডো দেখান / লুকান", "Orvian বন্ধ করুন", "Orvian — Multi-AI Command Center")
     };
     let items = app.state::<TrayItems>();
     items.toggle.set_text(toggle).map_err(|err| err.to_string())?;
@@ -3844,7 +3844,7 @@ pub fn run() {
 
         let toggle_item = MenuItem::with_id(app, "tray_toggle", " / ", true, None::<&str>)?;
         let sep_item = PredefinedMenuItem::separator(app)?;
-        let quit_item = MenuItem::with_id(app, "tray_quit", "Quit AI Command Nexus", true, None::<&str>)?;
+        let quit_item = MenuItem::with_id(app, "tray_quit", "Quit Orvian", true, None::<&str>)?;
         let tray_menu = Menu::with_items(app, &[&toggle_item, &sep_item, &quit_item])?;
         let tray_icon = match app.default_window_icon().cloned() {
           Some(icon) => icon,
@@ -3854,7 +3854,7 @@ pub fn run() {
         let _tray = TrayIconBuilder::with_id("main-tray")
           .icon(tray_icon)
           .menu(&tray_menu)
-          .tooltip("AI Command Nexus · Multi-AI Account Manager")
+          .tooltip("Orvian · Multi-AI Account Manager")
           .show_menu_on_left_click(false)
           .on_menu_event(move |app_handle, event| match event.id().as_ref() {
             "tray_toggle" => SessionManager::toggle_main_window(app_handle),

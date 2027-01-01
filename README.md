@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="website/assets/app-logo.svg" alt="AI Command Nexus" width="96" />
+<img src="public/orvian.svg" alt="Orvian" width="96" />
 
-# AI Command Nexus
+# Orvian
 
 ### A hardened, local-first multi-AI account & orchestration workspace.
 
@@ -21,6 +21,10 @@
 
 ---
 
+## Prompt Studio
+
+On desktop, open Home, choose a task and enter your material. Select English, বাংলা or Auto and an output format. Copy the prompt or review it in Broadcast before choosing recipients and sending. Studio drafts stay in memory until you clear them or quit.
+
 ## ✨ Features
 
 - **∞ Multi-AI Account Hub** — Manage multiple accounts across Muse, ChatGPT, Gemini, Claude, DeepSeek, Grok, Manus, Perplexity, and custom OpenAI-compatible providers.
@@ -31,9 +35,9 @@
 - **🔄 Encrypted Cross-Device Sync** — Optional LAN, WebDAV, relay, and self-hosted sync encrypted with **AES-256-GCM** and **PBKDF2-HMAC-SHA256 (600,000 iterations)**.
 - **🔒 Privacy & Local-First Security** — Zero telemetry by default, no hardcoded third-party servers, strict CSP, and mandatory SHA-256 verification on updates.
 
-## 🛡️ Security Upgrades in AI Command Nexus
+## 🛡️ Security Upgrades in Orvian
 
-Compared to the upstream fork, AI Command Nexus includes:
+Compared to the upstream fork, Orvian includes:
 
 1. **Zero Telemetry by Default**: `telemetry_enabled` defaults to `false` in Rust (`observability.rs`, `storage.rs`) and TypeScript (`src/main.ts`).
 2. **No Hardcoded Upstream Servers**: Removed hardcoded `workers.dev` fallback URLs from `updater.rs`, `self_hosted_sync.rs`, `site_adapters.rs`, `sync_bundle.rs`, and `.env.example`.
@@ -46,7 +50,7 @@ Compared to the upstream fork, AI Command Nexus includes:
 
 ## 🔧 Optional Server Configuration
 
-With nothing configured, AI Command Nexus operates strictly local-first and contacts no external sync, relay, or telemetry servers.
+With nothing configured, Orvian operates strictly local-first and contacts no external sync, relay, or telemetry servers.
 
 | Build-time env var | Purpose |
 | :--- | :--- |
@@ -72,7 +76,7 @@ Android builds use the Tauri Android toolchain (`npm run tauri android build`).
 
 Licensed under the **Apache License, Version 2.0** — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-AI Command Nexus is a security-hardened fork and rebrand of:
+Orvian is a security-hardened fork and rebrand of:
 - [**Headquarter**](https://github.com/itsmebillah/headquarter) by itsmebillah / B-Tech · Billah Group
 - [**Claude-Session-Manager**](https://github.com/Denialzz/claude-session-manager) by Denialzz
 

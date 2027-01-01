@@ -2554,7 +2554,7 @@ let nativeLanguageUpdate = Promise.resolve();
 
 function syncNativeLanguage(): Promise<void> {
   const language = getLanguage();
-  document.title = "Headquarter";
+  document.title = "Orvian";
   nativeLanguageUpdate = nativeLanguageUpdate
     .then(() => invoke<void>("set_app_language", { language }))
     .catch(() => {});
@@ -3383,7 +3383,7 @@ function setChatPlatformFilter(next: string): void {
 
 const mobileCollapsedGroups = new Set<string>(loadStringSetStorage(MOBILE_COLLAPSED_GROUPS_KEY));
 type DesktopTab = "chats" | "contacts" | "pools" | "notes" | "office" | (string & {});
-let desktopTab: DesktopTab = "chats";
+let desktopTab: DesktopTab = "hub";
 let desktopSearchQuery = "";
 let desktopQuickMenuOpen = false;
 let desktopDrawerOpen = false;
@@ -4555,7 +4555,7 @@ async function openSpecialThanksModal(force = false): Promise<void> {
 }
 
 function renderAppLogoSvg(className: string): string {
-  return `<img class="${escapeHtml(className)}" src="/headquarter-logo-rounded.png" alt="Headquarter" draggable="false" style="border-radius:22%;object-fit:cover;" />`;
+  return `<img class="${escapeHtml(className)}" src="/orvian.svg" alt="Orvian" draggable="false" style="border-radius:22%;object-fit:cover;" />`;
 }
 
 function normalizeCloudProviderUi(provider?: CloudSyncProvider | null): "self_hosted" | "webdav" {
@@ -4928,9 +4928,9 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
     <header class="glass-topbar" data-wx-drag="1">
       <div class="glass-topbar-left" data-wx-drag="1">
         ${renderAppLogoSvg("glass-topbar-brand-img")}
-        <span class="glass-topbar-title">${"Headquarter"}</span>
+        <span class="glass-topbar-title">${"Orvian"}</span>
         <div class="lg-topbar-nav-chips">
-          <button class="lg-topbar-chip ${desktopTab === "hub" ? "active" : ""}" data-desktop-tab="hub" type="button">Hub</button>
+          <button class="lg-topbar-chip ${desktopTab === "hub" ? "active" : ""}" data-desktop-tab="hub" type="button">Home</button>
           <button class="lg-topbar-chip ${desktopTab === "chats" ? "active" : ""}" data-desktop-tab="chats" type="button">Chats</button>
           <button class="lg-topbar-chip ${desktopTab === "broadcast" ? "active" : ""}" data-desktop-tab="broadcast" type="button">Broadcast</button>
           <button class="lg-topbar-chip ${desktopTab === "compare" ? "active" : ""}" data-desktop-tab="compare" type="button">Compare</button>
@@ -4944,7 +4944,7 @@ function renderDesktopTopCapsuleBar(state: ManagerSnapshot): string {
         ${remoteCount > 0 ? `<span class="wx-stage-route-pill">💻 ${remoteCount}</span>` : ""}
       </div>
       <div class="glass-topbar-right">
-        <button class="glass-icon-pill ${isPrivacyPinEnabled() ? "active" : ""}" data-ph-action="lock" title="${isPrivacyPinEnabled() ? "Lock Headquarter workspace" : "Set Privacy PIN Lock"}" type="button">${ICON_PH_LOCK}</button>
+        <button class="glass-icon-pill ${isPrivacyPinEnabled() ? "active" : ""}" data-ph-action="lock" title="${isPrivacyPinEnabled() ? "Lock Orvian workspace" : "Set Privacy PIN Lock"}" type="button">${ICON_PH_LOCK}</button>
         <button id="glass-cmd-palette-btn" class="glass-cmd-pill" title="${tHtml("Open command palette & search")}" type="button">
           <span>${tHtml("Command")}</span>
           <span class="glass-cmd-kbd">${kbdText}</span>
@@ -10652,7 +10652,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const computerTabHtml = `
       <label class="modal-check-row">
         <input id="cu-enabled-checkbox" class="setting-checkbox" type="checkbox" ${bModal.cuEnabledDraft ? "checked" : ""} ${saving ? "disabled" : ""} />
-        <span>${tHtml("Allow AI assistants in Headquarter to control this computer (Muse / Hark / Cue / Built-in Brain, no Brain required)")}</span>
+        <span>${tHtml("Allow AI assistants in Orvian to control this computer (Muse / Hark / Cue / Built-in Brain, no Brain required)")}</span>
       </label>
       ${
         remoteAllowed
@@ -10754,7 +10754,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const mcpTabHtml = `
       <div class="mcp-section-box">
         <div class="mcp-section-head">
-          <span class="mcp-section-title">${tHtml("Local MCP Server (expose Headquarter desktop tools to Claude Code / Codex)")}</span>
+          <span class="mcp-section-title">${tHtml("Local MCP Server (expose Orvian desktop tools to Claude Code / Codex)")}</span>
           <span class="cu-perm-pill ${localMcpSt?.running ? "ok" : "warn"}">${localMcpSt?.running ? tHtml("Running") : tHtml("Stopped")}</span>
         </div>
         <label class="modal-check-row">
@@ -11003,7 +11003,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card brain-modal-card">
           <div class="modal-title">${tHtml("Built-in Brain")}</div>
-          <div class="modal-desc">${tHtml("Configure a single primary LLM for Headquarter (supports Vision & Computer Use) in direct and group chats.")}</div>
+          <div class="modal-desc">${tHtml("Configure a single primary LLM for Orvian (supports Vision & Computer Use) in direct and group chats.")}</div>
           ${
             isDesktop
               ? `
@@ -12979,7 +12979,7 @@ function renderMobileMessagesTab(state: ManagerSnapshot): string {
 
   return `
     <div class="mobile-im-header wx-mob-header">
-      <div class="mobile-im-title">${"Headquarter"}</div>
+      <div class="mobile-im-title">${"Orvian"}</div>
       <div class="mobile-im-header-actions">
         <button id="mobile-chat-sort-toggle-btn" class="ghost-icon-btn mobile-sort-btn ${desktopChatSortMode === "recent" ? "active" : ""}" data-chat-sort-toggle="1" type="button" title="${desktopChatSortMode === "recent" ? tHtml("Current: Recent first (click to switch to fixed order)") : tHtml("Current: Fixed order, draggable (click to switch to recent first)")}" aria-label="${tHtml("Chat list sorting")}">${ICON_SORT}<span>${desktopChatSortMode === "recent" ? tHtml("Recent") : tHtml("Fixed")}</span></button>
         <button id="mobile-quick-menu-btn" class="ghost-icon-btn mobile-plus-btn" type="button" title="${tHtml("Quick menu")}" aria-label="${tHtml("Quick menu")}">${ICON_PLUS}</button>
@@ -14154,7 +14154,7 @@ function renderExternalDirectStageCard(
     ? !remoteSt.allowed
       ? `<div class="wx-limit-banner warn">${tHtml("Open-source and self-hosted sync do not support cross-device remote desktop control (only accounts, cookies, proxy pools, and chats). Switch to Official Pro sync to enable it.")}</div>`
       : !remoteSt.online
-        ? `<div class="wx-limit-banner warn">${tHtml("Target computer '{0}' is offline. Keep Headquarter running with official realtime sync connected.", escapeHtml(remoteSt.hostName))}</div>`
+        ? `<div class="wx-limit-banner warn">${tHtml("Target computer '{0}' is offline. Keep Orvian running with official realtime sync connected.", escapeHtml(remoteSt.hostName))}</div>`
         : !remoteSt.remoteControlEnabled
           ? `<div class="wx-limit-banner warn">${tHtml("Target computer '{0}' has not enabled 'Allow remote control'. Enable it in Desktop Brain -> Desktop Control.", escapeHtml(remoteSt.hostName))}</div>`
           : ""
@@ -14768,7 +14768,7 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
                 <div class="stage-logo-tile">${renderProviderLogo(provider)}</div>
               </div>
               <div class="placeholder-title">${tHtml("Waiting for Google sign-in in your browser...")}</div>
-              <div class="placeholder-desc">${tHtml("Select a Google account and confirm returning to Headquarter to start chatting.")}</div>
+              <div class="placeholder-desc">${tHtml("Select a Google account and confirm returning to Orvian to start chatting.")}</div>
               <div class="progress-track"><div class="progress-bar"></div></div>
               ${cueStageError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(cueStageError))}</div>` : ""}
               <div class="cue-stage-actions">
@@ -14812,7 +14812,7 @@ function renderRightStage(state: ManagerSnapshot, provider: ProviderInfo): strin
               <div class="stage-logo-tile">${renderProviderLogo(provider)}</div>
             </div>
             <div class="placeholder-title">${tHtml("Waiting for sign-in in your browser...")}</div>
-            <div class="placeholder-desc">${tHtml("Choose an account in your browser. Your session will sync when you return to Headquarter.")}</div>
+            <div class="placeholder-desc">${tHtml("Choose an account in your browser. Your session will sync when you return to Orvian.")}</div>
             <div class="progress-track"><div class="progress-bar"></div></div>
             ${harkStageError ? `<div class="update-error-box" role="alert">${escapeHtml(tBackend(harkStageError))}</div>` : ""}
             <div class="cue-stage-actions">
@@ -17753,7 +17753,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         content,
         tags: ["Compare"],
         pinned: false,
-        sourceLabel: "Headquarter Compare",
+        sourceLabel: "Orvian Compare",
       });
     },
     onLockStateChange: () => {
@@ -29659,7 +29659,7 @@ function renderImChannelsSettingsCard(
           })
           .join("")}
       </div>`
-    : `<div class="modal-hint">${tHtml("No external IM channels configured. Connect WeChat or QQ to command Headquarter groups/accounts remotely.")}</div>`;
+    : `<div class="modal-hint">${tHtml("No external IM channels configured. Connect WeChat or QQ to command Orvian groups/accounts remotely.")}</div>`;
 
   const ed = m.imEditing;
   const editorHtml = ed

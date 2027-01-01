@@ -115,13 +115,22 @@ const assert = require("node:assert/strict");
         }
         if (a.type === "remove")
           accounts = accounts.filter((x) => x.id !== a.id);
-        return { accounts, pending, cleanup: 0 };
+        return {
+          accounts,
+          pending,
+          cleanup: 0,
+          verdict: window.verdict || "verified",
+        };
       },
     };
   });
   await p.reload();
   await btn("Add account");
   await click("ChatGPT");
+  await p
+    .locator("dialog")
+    .getByText("Verified", { exact: true })
+    .waitFor({ timeout: 9000 });
   await btn("Return to sign-in");
   await btn("Cancel");
   for (let i = 0; i < 2; i++) {
@@ -142,6 +151,28 @@ const assert = require("node:assert/strict");
     ),
     ["slot2", "slot2"],
   );
+  await btn("Dashboard");
+  await p.evaluate(() => (window.verdict = "mismatch"));
+  await key("Control+k");
+  await p.fill("dialog input", "#03");
+  await key("Enter");
+  await has("Different account. Switch blocked.");
+  await btn("Close");
+  await p.evaluate(() => (window.verdict = "verified"));
+  await p.evaluate(() => (window.verdict = "expired"));
+  await key("Control+k");
+  await p.fill("dialog input", "#03");
+  await key("Enter");
+  await p
+    .locator("dialog [role=alert]")
+    .getByText("Sign in again", { exact: true })
+    .or(p.locator("dialog [role=alert]").filter({ hasText: "Sign in again" }))
+    .first()
+    .waitFor();
+  await p.evaluate(() => (window.verdict = "verified"));
+  await p
+    .getByRole("button", { name: "Open profile" })
+    .waitFor({ timeout: 9000 });
   await btn("Dashboard");
   await btn("Details #02");
   await btn("Remove");

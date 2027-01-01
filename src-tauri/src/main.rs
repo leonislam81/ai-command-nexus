@@ -2,6 +2,8 @@
 
 #[cfg(windows)]
 mod desktop04;
+#[cfg(windows)]
+mod verify;
 fn main() {
     #[cfg(windows)]
     desktop04::run();

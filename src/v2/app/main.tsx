@@ -49,7 +49,9 @@ type Dialog =
 const native = isTauri() && navigator.userAgent.includes("Windows");
 const providerKey = (id: string) =>
   id === "meta-color" ? "muse" : id.replace("-color", "");
+type Verdict = "verified" | "expired" | "mismatch" | "unknown" | "manual";
 type ResponseData = {
+  verdict: Verdict | null;
   accounts: Omit<Profile, "status">[];
   pending: string | null;
   cleanup: number;
@@ -82,6 +84,24 @@ function App() {
   const serial = useRef(0);
 
   const busy = useRef(false);
+  const [checks, mark] = useState<Record<string, Verdict>>({});
+  const [reauth, setReauth] = useState<string | null>(null);
+  function verdictLabel(v: Verdict) {
+    return {
+      verified: t("Verified", "যাচাই হয়েছে"),
+      expired: t("Sign in again", "আবার লগইন করুন"),
+      mismatch: t(
+        "Different account. Switch blocked.",
+        "অন্য অ্যাকাউন্ট। সুইচ বন্ধ রাখা হয়েছে।",
+      ),
+      unknown: t("Not verified", "যাচাই হয়নি"),
+      manual: t("Saved · Manual sign-in", "সংরক্ষিত · ম্যানুয়াল লগইন"),
+    }[v];
+  }
+  function record(id: string, v: Verdict) {
+    mark((prev) => ({ ...prev, [id]: v }));
+  }
+
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState(""),
     [working, setWorking] = useState(false),
@@ -94,9 +114,11 @@ function App() {
     if (busy.current) return;
     busy.current = true;
     setWorking(true);
-    setError("");
+    if (action.type !== "check") setError("");
     try {
       const r = await invoke<ResponseData>("profile_action", { action });
+      if (typeof action.id === "string" && r.verdict)
+        record(action.id, r.verdict);
       setList(
         r.accounts.map((a) => ({
           ...a,
@@ -172,6 +194,30 @@ function App() {
   ];
   const active = list.find((a) => a.id === session.activeId),
     pending = session.pending;
+  useEffect(() => {
+    if (!native || dialog === "locked") return;
+    const id = pendingId ?? reauth ?? active?.id;
+    const provider = pendingId
+      ? pending?.intent.providerId
+      : list.find((x) => x.id === id)?.providerId;
+    if (!id || provider !== "openai") return;
+    const poll = () =>
+      void run({ type: "check", id }, (r) => {
+        if (reauth === id && r.verdict === "verified") {
+          setReauth(null);
+          setSession({ ...initialState, activeId: id });
+          setError("");
+          show(null);
+          navigate(3);
+        } else if (!pendingId && r.verdict === "mismatch") {
+          setReauth(null);
+          setError(verdictLabel("mismatch"));
+          setSession(initialState);
+        }
+      });
+    const timer = window.setInterval(poll, pendingId || reauth ? 4500 : 60000);
+    return () => window.clearInterval(timer);
+  }, [pendingId, reauth, active?.id, dialog, bn]);
   const connected = list.filter((a) => native || a.status === "verified");
   const name = (a: Profile) => (mask ? t("Account", "অ্যাকাউন্ট") : a.alias);
   const match = (a: Profile, q: string) =>
@@ -224,7 +270,13 @@ function App() {
   }
   function open(a: Profile) {
     if (native) {
-      void run({ type: "open", id: a.id }, () => {
+      void run({ type: "open", id: a.id }, (r) => {
+        setReauth(null);
+        if (a.providerId === "openai" && r.verdict !== "verified") {
+          if (r.verdict === "expired") setReauth(a.id);
+          setError(verdictLabel(r.verdict ?? "unknown"));
+          return;
+        }
         show(null);
         setFind("");
         setSession({ ...initialState, activeId: a.id });
@@ -247,6 +299,7 @@ function App() {
   function choose(id: string) {
     if (native) {
       void run({ type: "add", provider: providerKey(id) }, () => {
+        setReauth(null);
         setNickname("");
         setSession(begin(session, addAccount(platforms, id)));
         show("pending");
@@ -268,6 +321,13 @@ function App() {
           star: true,
         },
         (r) => {
+          if (
+            pending.intent.providerId === "openai" &&
+            r.verdict !== "verified"
+          ) {
+            setError(verdictLabel(r.verdict ?? "unknown"));
+            return;
+          }
           setEdit({
             ...r.accounts.find((a) => a.id === pendingId)!,
             providerId: pending.intent.providerId,
@@ -385,9 +445,18 @@ function App() {
     </span>
   );
   const state = (a: Profile) => (
-    <span className={"status " + (a.status === "expired" ? "bad" : "")}>
+    <span
+      className={
+        "status " +
+        ((native ? checks[a.id] !== "verified" : a.status === "expired")
+          ? "bad"
+          : "")
+      }
+    >
       {native
-        ? t("Saved", "সংরক্ষিত")
+        ? verdictLabel(
+            checks[a.id] ?? (a.providerId === "openai" ? "unknown" : "manual"),
+          )
         : a.status === "expired"
           ? reconnect
           : t("Connected", "সংযুক্ত")}
@@ -828,6 +897,9 @@ function App() {
               )}
             </p>
           )}
+          {working && !dialog && (
+            <p role="status">{t("Checking profile…", "প্রোফাইল যাচাই চলছে…")}</p>
+          )}
           {message && (
             <div role="status" className="notice">
               {message}
@@ -997,12 +1069,27 @@ function App() {
               <Mark id={pending.intent.providerId} />
               <h2>{platform(pending.intent.providerId).label}</h2>
               <p>
-                {native
-                  ? t(
-                      "Sign in on the official site. Keep that window open, then return here to save the profile. Saving does not verify login.",
-                      "সাইটে লগইন করে উইন্ডো খোলা রাখুন। এখানে ফিরে প্রোফাইল সংরক্ষণ করুন। লগইন স্বয়ংক্রিয়ভাবে যাচাই হয় না।",
-                    )
-                  : t("Preview only.", "শুধু প্রিভিউ।")}
+                {native && pending.intent.providerId === "openai" ? (
+                  <>
+                    <b className="txt" role="status">
+                      {pendingId && checks[pendingId]
+                        ? verdictLabel(checks[pendingId])
+                        : t("Waiting for sign-in", "লগইনের অপেক্ষায়")}
+                    </b>
+                    <br />
+                    {t(
+                      "Sign in on ChatGPT. Orvian checks automatically and verifies again before saving.",
+                      "ChatGPT-তে লগইন করুন। স্বয়ংক্রিয় যাচাইয়ের পর সংরক্ষণের সময়ও পরিচয় মিলিয়ে দেখা হবে।",
+                    )}
+                  </>
+                ) : native ? (
+                  t(
+                    "Sign in on the official site. Keep that window open, then return here to save the profile. Saving does not verify login.",
+                    "সাইটে লগইন করে উইন্ডো খোলা রাখুন। এখানে ফিরে প্রোফাইল সংরক্ষণ করুন। লগইন স্বয়ংক্রিয়ভাবে যাচাই হয় না।",
+                  )
+                ) : (
+                  t("Preview only.", "শুধু প্রিভিউ।")
+                )}
               </p>
               {native && (
                 <input

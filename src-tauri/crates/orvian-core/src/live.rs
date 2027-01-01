@@ -22,6 +22,9 @@ CREATE TABLE retired(id TEXT PRIMARY KEY NOT NULL) STRICT;
 INSERT OR IGNORE INTO providers VALUES ('openai','ChatGPT',NULL,'builtin'),('claude','Claude',NULL,'builtin'),('perplexity','Perplexity',NULL,'builtin'),('deepseek','DeepSeek',NULL,'builtin'),('grok','Grok',NULL,'builtin'),('manus','Manus',NULL,'builtin'),('copilot','Copilot',NULL,'builtin'),('qwen','Qwen',NULL,'builtin'),('mistral','Mistral',NULL,'builtin'),('kimi','Kimi',NULL,'builtin');
 PRAGMA user_version=3;")?;
         }
+        if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))? == 3 {
+            tx.execute_batch("ALTER TABLE profiles ADD COLUMN subject TEXT CHECK(subject IS NULL OR length(subject)=64); PRAGMA user_version=4;")?;
+        }
         tx.commit()?;
         Ok(self)
     }
@@ -84,6 +87,17 @@ PRAGMA user_version=3;")?;
         self.require(id, activate.is_some())?;
         if self.0.execute("UPDATE accounts SET alias=?,folder=?,star=?,pending=0,used=coalesce(?,used) WHERE id=? AND pending=?",params![alias,folder,star,activate,id.to_string(),activate.is_some()])?!=1{return Err("Missing account".into())}
         Ok(())
+    }
+    // Bind only the exact local profile. Never reassign a previously seen identity.
+    pub fn match_or_bind(&self, id: Uuid, subject: &str) -> Result<bool> {
+        if subject.len() != 64 || !subject.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("Invalid subject".into());
+        }
+        let p = self.profile(id)?;
+        if p.provider_id() != "openai" {
+            return Err("No verifier".into());
+        }
+        Ok(self.0.execute("UPDATE profiles SET subject=?1 WHERE account_id=?2 AND (subject IS NULL OR subject=?1)",params![subject,id.to_string()])?==1)
     }
     pub fn touch(&self, id: Uuid, now: i64) -> Result<()> {
         self.require(id, false)?;
@@ -155,6 +169,28 @@ fn staged_profiles_are_private_until_saved() -> Result<()> {
     assert!(!a.directory(&root).exists());
     assert!(b.directory(&root).exists());
     assert_eq!(db.entries()?[0].alias, "Same");
+    drop(db);
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}
+#[test]
+fn subject_cannot_be_replaced_or_attached_to_wrong_provider() -> Result<()> {
+    let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let mut db = Catalog::open(&root)?;
+    let a = db.stage("openai", 1)?.account_id();
+    let b = db.stage("openai", 2)?.account_id();
+    let c = db.stage("gemini", 3)?.account_id();
+    let x = "a".repeat(64);
+    let y = "b".repeat(64);
+    assert!(db.match_or_bind(a, "").is_err());
+    assert!(db.match_or_bind(c, &x).is_err());
+    assert!(db.match_or_bind(a, &x)?);
+    assert!(db.match_or_bind(b, &y)?);
+    drop(db);
+    let db = Catalog::open(&root)?;
+    assert!(!db.match_or_bind(a, &y)?);
+    assert!(!db.match_or_bind(b, &x)?);
+    assert!(db.match_or_bind(a, &x)?);
     drop(db);
     std::fs::remove_dir_all(root)?;
     Ok(())

@@ -1,3 +1,4 @@
+use crate::verify::{verify, Verdict};
 use orvian_core::{Catalog, Entry, Profile, PREVIEW_ID};
 use std::{
     path::PathBuf,
@@ -29,7 +30,7 @@ fn hosts(id: &str) -> Result<&'static [&'static str]> {
         _ => return Err("Unavailable".into()),
     })
 }
-fn allowed(url: &Url, domains: &[&str]) -> bool {
+pub(crate) fn allowed(url: &Url, domains: &[&str]) -> bool {
     url.scheme() == "https"
         && url.port().is_none()
         && url.username().is_empty()
@@ -67,6 +68,9 @@ struct Desktop {
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 enum Action {
     List,
+    Check {
+        id: UuidString,
+    },
     Add {
         provider: String,
     },
@@ -110,9 +114,10 @@ struct Reply {
     accounts: Vec<Entry>,
     pending: Option<String>,
     cleanup: usize,
+    verdict: Option<Verdict>,
 }
 impl Desktop {
-    fn launch(&self, app: &AppHandle, p: Profile) -> Result<()> {
+    fn prepare(&self, app: &AppHandle, p: &Profile) -> Result<WebviewWindow> {
         let id = p.account_id();
         let domains = hosts(p.provider_id())?;
         let dir = p.directory(&self.root);
@@ -126,7 +131,16 @@ impl Desktop {
             w
         } else {
             let url = Url::parse(&format!("https://{}/", domains[0]))?;
-            WebviewWindowBuilder::new(app, label(id), WebviewUrl::External(url))
+            let builder =
+                WebviewWindowBuilder::new(app, label(id), WebviewUrl::External(url)).visible(false);
+            let builder = if p.provider_id() == "openai" {
+                builder.initialization_script(
+                    include_str!("login-check.js").replace("__SLOT__", &id.to_string()),
+                )
+            } else {
+                builder
+            };
+            builder
                 .title(format!(
                     "Orvian · {} · {}",
                     domains[0],
@@ -139,15 +153,38 @@ impl Desktop {
                 .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
                 .build()?
         };
-        w.unminimize()?;
-        w.show()?;
-        w.set_focus()?;
+        Ok(w)
+    }
+    fn reveal(&self, app: &AppHandle, id: Uuid, w: WebviewWindow) -> Result<()> {
         for (k, other) in app.webview_windows() {
             if k.starts_with("profile-") && k != label(id) {
                 other.hide()?;
             }
         }
+        w.unminimize()?;
+        w.show()?;
+        w.set_focus()?;
         Ok(())
+    }
+    fn launch(&self, app: &AppHandle, p: Profile) -> Result<()> {
+        self.reveal(app, p.account_id(), self.prepare(app, &p)?)
+    }
+    fn check(&self, p: &Profile, w: &WebviewWindow) -> Verdict {
+        if p.provider_id() == "openai" {
+            verify(&self.db, w, p.account_id())
+        } else {
+            Verdict::Manual
+        }
+    }
+    fn reply(&self, verdict: Option<Verdict>) -> Result<Reply> {
+        let mut accounts = self.db.entries()?;
+        accounts.retain(|a| hosts(&a.provider_id).is_ok());
+        Ok(Reply {
+            accounts,
+            pending: self.pending.map(|id| id.to_string()),
+            cleanup: self.db.sweep(&self.root).unwrap_or(1),
+            verdict,
+        })
     }
     fn dispose(&mut self, app: &AppHandle, id: Uuid) -> Result<()> {
         if let Some(w) = window(app, id) {
@@ -160,7 +197,19 @@ impl Desktop {
         Ok(())
     }
     fn run(&mut self, app: &AppHandle, action: Action) -> Result<Reply> {
+        let mut verdict = None;
         match action {
+            Action::Check { id } => {
+                let p = self.db.require(id.0, self.pending == Some(id.0))?;
+                let Some(w) = window(app, id.0) else {
+                    return self.reply(Some(Verdict::Unknown));
+                };
+                let v = self.check(&p, &w);
+                if v == Verdict::Mismatch {
+                    w.hide()?;
+                }
+                verdict = Some(v);
+            }
             Action::List => {}
             Action::Hide => {
                 for (k, w) in app.webview_windows() {
@@ -195,12 +244,27 @@ impl Desktop {
                 if !allowed(&w.url()?, &origin[..1]) {
                     return Err("Return to provider".into());
                 }
+                let v = self.check(&p, &w);
+                if !matches!(v, Verdict::Manual | Verdict::Verified) {
+                    return self.reply(Some(v));
+                }
+                verdict = Some(v);
                 self.db.update(id.0, &alias, folder, star, Some(now()))?;
                 self.pending = None;
             }
             Action::Open { id } if self.pending.is_none() => {
                 let p = self.db.require(id.0, false)?;
-                self.launch(app, p)?;
+                let w = self.prepare(app, &p)?;
+                let v = self.check(&p, &w);
+                if matches!(v, Verdict::Mismatch | Verdict::Unknown) {
+                    w.hide()?;
+                    return self.reply(Some(v));
+                }
+                self.reveal(app, id.0, w)?;
+                if v == Verdict::Expired {
+                    return self.reply(Some(v));
+                }
+                verdict = Some(v);
                 self.db.touch(id.0, now())?;
             }
             Action::Edit {
@@ -215,13 +279,7 @@ impl Desktop {
             }
             _ => return Err("Unexpected operation".into()),
         }
-        let mut accounts = self.db.entries()?;
-        accounts.retain(|a| hosts(&a.provider_id).is_ok());
-        Ok(Reply {
-            accounts,
-            pending: self.pending.map(|id| id.to_string()),
-            cleanup: self.db.sweep(&self.root).unwrap_or(1),
-        })
+        self.reply(verdict)
     }
 }
 #[tauri::command]
@@ -301,7 +359,24 @@ fn exact_origins_only() {
     assert!(!local(&Url::parse("https://chatgpt.com").unwrap()))
 }
 
-// Uses an isolated scratch catalog and anonymous WebView2 profiles. Never reads site storage.
+// Only a random test marker is accessed in disposable anonymous WebViews.
+#[cfg(test)]
+fn marker(w: &WebviewWindow, key: Uuid, value: Option<Uuid>) -> Result<String> {
+    let set = value
+        .map(|v| format!("localStorage.setItem('{key}','{v}');"))
+        .unwrap_or_default();
+    let (tx, rx) = std::sync::mpsc::channel();
+    w.eval_with_callback(
+        format!("(()=>{{{set}return localStorage.getItem('{key}')}})()"),
+        move |s| {
+            let _ = tx.send(s);
+        },
+    )?;
+    Ok(serde_json::from_str(
+        &rx.recv_timeout(std::time::Duration::from_secs(4))?,
+    )?)
+}
+
 #[test]
 #[ignore = "Requires a Windows desktop and access to provider home pages"]
 fn windows_profile_roundtrip() {
@@ -322,17 +397,18 @@ fn windows_profile_roundtrip() {
                         pending: None,
                     };
                     let mut ids = vec![];
+                    let key = Uuid::new_v4();
                     for _ in 0..2 {
                         let r = d.run(
                             &app,
                             Action::Add {
-                                provider: "openai".into(),
+                                provider: "gemini".into(),
                             },
                         )?;
                         let id = UuidString(Uuid::parse_str(&r.pending.unwrap())?);
                         let w = window(&app, id.0).unwrap();
                         for _ in 0..100 {
-                            if allowed(&w.url()?, &["chatgpt.com"]) {
+                            if allowed(&w.url()?, &["gemini.google.com"]) {
                                 break;
                             }
                             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -346,6 +422,13 @@ fn windows_profile_roundtrip() {
                                 star: true,
                             },
                         )?;
+                        for _ in 0..25 {
+                            if marker(&w, key, Some(id.0)).is_ok() {
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(250));
+                        }
+                        assert_eq!(marker(&w, key, None)?, id.0.to_string());
                         ids.push(id);
                     }
                     d.db = Catalog::open(&root)?;
@@ -354,6 +437,10 @@ fn windows_profile_roundtrip() {
                     }
                     for i in [0, 1, 0] {
                         d.run(&app, Action::Open { id: ids[i] })?;
+                        assert_eq!(
+                            marker(&window(&app, ids[i].0).unwrap(), key, None)?,
+                            ids[i].0.to_string()
+                        );
                         std::thread::sleep(std::time::Duration::from_millis(300));
                         if !window(&app, ids[i].0)
                             .ok_or("Missing profile")?
@@ -373,13 +460,19 @@ fn windows_profile_roundtrip() {
                         .run(
                             &app,
                             Action::Add {
-                                provider: "gemini".into(),
+                                provider: "openai".into(),
                             },
                         )?
                         .pending
                         .unwrap();
                     let id = UuidString(Uuid::parse_str(&pending)?);
                     d.run(&app, Action::Resume { id })?;
+                    let response = d.run(&app, Action::Check { id })?;
+                    assert!(matches!(
+                        response.verdict,
+                        Some(Verdict::Expired | Verdict::Unknown)
+                    ));
+                    assert!(response.accounts.is_empty());
                     d.run(&app, Action::Cancel { id })?;
                     if d.db.account_count()? != 0 {
                         return Err("Cancellation failed".into());

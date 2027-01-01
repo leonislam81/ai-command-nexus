@@ -10,7 +10,7 @@ use std::{
 };
 use uuid::Uuid;
 
-pub const PREVIEW_ID: &str = "com.orvian.desktop.preview";
+pub const PREVIEW_ID: &str = "com.orvian.v3.preview";
 
 #[test]
 fn preview_does_not_share_release_identity() {

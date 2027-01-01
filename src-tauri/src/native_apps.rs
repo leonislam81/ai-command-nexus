@@ -1,5 +1,7 @@
 //! Windows desktop launcher. IPC receives IDs only. A native picker is the only
 //! way to register a custom path. Apps retain their own process, UI and login.
+#[path = "browser.rs"]
+mod browser;
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
@@ -38,6 +40,9 @@ pub struct Item {
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Op {
+    Browsers,
+    Browse,
+    Private,
     List,
     Add,
     Remove,
@@ -47,6 +52,7 @@ pub enum Op {
 }
 #[derive(Serialize)]
 pub struct Listing {
+    browsers: Vec<browser::BrowserRow>,
     items: Vec<Item>,
     docked: Vec<String>,
 }
@@ -402,6 +408,7 @@ fn minimum<'a>(ids: impl ExactSizeIterator<Item = &'a str>) -> (f64, f64) {
             "chatgpt" => (540., 600.),
             "claude" => (616., 500.),
             "muse" => (656., 492.),
+            _ if id.contains('/') => (800., 560.),
             _ => (538., 492.),
         };
         w = f64::max(w, mw);
@@ -575,7 +582,11 @@ fn listing(apps: &[App]) -> Listing {
         .filter(|t| t.win.alive())
         .map(|t| t.id.clone())
         .collect();
-    Listing { items, docked }
+    Listing {
+        items,
+        docked,
+        browsers: vec![],
+    }
 }
 pub async fn handle(app: &AppHandle, root: PathBuf, op: Op, ids: Vec<String>) -> Result<Listing> {
     static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -583,6 +594,11 @@ pub async fn handle(app: &AppHandle, root: PathBuf, op: Op, ids: Vec<String>) ->
     let mut custom = load(&root)?;
     let apps = catalog(&custom);
     match op {
+        Op::Browsers => {
+            let mut l = listing(&[]);
+            l.browsers = browser::rows();
+            return Ok(l);
+        }
         Op::List => {}
         Op::Release => release(app),
         Op::Add => {
@@ -620,93 +636,120 @@ pub async fn handle(app: &AppHandle, root: PathBuf, op: Op, ids: Vec<String>) ->
             custom.retain(|c| c.id != ids[0]);
             save(&root, &custom)?;
         }
-        Op::Dock | Op::Split => {
+        Op::Browse | Op::Private | Op::Dock | Op::Split => {
             let count = if matches!(op, Op::Split) { 2 } else { 1 };
             if ids.len() != count || count == 2 && ids[0] == ids[1] {
                 return Err("Select distinct apps".into());
             }
-            let selection = ids
-                .iter()
-                .map(|id| apps.iter().find(|a| a.id == *id).ok_or("Unknown app"))
-                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let previous = TILES
+                .lock()
+                .unwrap()
+                .first()
+                .filter(|t| t.id.contains('/'))
+                .map(|t| t.win);
             release(app);
-            let list = windows();
-            for target in &selection {
-                if target.find(&list).is_none() {
-                    target.launch()?;
-                }
-            }
-            for _ in 0..60 {
+            let browsing = matches!(op, Op::Browse | Op::Private);
+            let wins = if browsing {
+                vec![browser::open(&root, &ids[0], matches!(op, Op::Private)).await?]
+            } else {
+                let selection = ids
+                    .iter()
+                    .map(|id| apps.iter().find(|a| a.id == *id).ok_or("Unknown app"))
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+
                 let list = windows();
-                let wins: Vec<_> = selection.iter().filter_map(|a| a.find(&list)).collect();
-                if wins.len() == count {
+                for target in &selection {
+                    if target.find(&list).is_none() {
+                        target.launch()?;
+                    }
+                }
+                let mut found = None;
+                for _ in 0..60 {
+                    let list = windows();
+                    let wins: Vec<_> = selection.iter().filter_map(|a| a.find(&list)).collect();
+                    if wins.len() == count {
+                        found = Some(wins);
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                found.ok_or("Window unavailable")?
+            };
+            {
+                let host = app
+                    .get_window("workspace")
+                    .ok_or("No workspace")?
+                    .hwnd()
+                    .map_err(|_| "Window unavailable")?
+                    .0 as isize;
+                let mut tiles = vec![];
+                for (id, win) in ids.iter().zip(&wins) {
+                    let mut original = Placement {
+                        length: std::mem::size_of::<Placement>() as u32,
+                        ..Default::default()
+                    };
+                    if !win.alive()
+                        || unsafe { GetWindowPlacement(win.w, &mut original) } == 0
+                        || tiles.iter().any(|t: &Tile| t.win.w == win.w)
                     {
-                        let host = app
-                            .get_window("workspace")
-                            .ok_or("No workspace")?
-                            .hwnd()
-                            .map_err(|_| "Window unavailable")?
-                            .0 as isize;
-                        let mut tiles = vec![];
-                        for (id, win) in ids.iter().zip(&wins) {
-                            let mut original = Placement {
-                                length: std::mem::size_of::<Placement>() as u32,
-                                ..Default::default()
-                            };
-                            if !win.alive()
-                                || unsafe { GetWindowPlacement(win.w, &mut original) } == 0
-                                || tiles.iter().any(|t: &Tile| t.win.w == win.w)
-                            {
+                        return Err("Window unavailable".into());
+                    }
+                    tiles.push(Tile {
+                        id: id.clone(),
+                        win: *win,
+                        host,
+                        original,
+                    });
+                }
+                // Only unowned top-level windows are eligible. Ownership keeps
+                // them above the workspace without making them globally topmost.
+                {
+                    let mut attached = TILES.lock().unwrap();
+                    for t in tiles {
+                        unsafe {
+                            if !t.win.alive() || GetWindow(t.win.w, 4) != 0 {
+                                drop(attached);
+                                release(app);
                                 return Err("Window unavailable".into());
                             }
-                            tiles.push(Tile {
-                                id: id.clone(),
-                                win: *win,
-                                host,
-                                original,
-                            });
-                        }
-                        // Only unowned top-level windows are eligible. Ownership keeps
-                        // them above the workspace without making them globally topmost.
-                        {
-                            let mut attached = TILES.lock().unwrap();
-                            for t in tiles {
-                                unsafe {
-                                    if !t.win.alive() || GetWindow(t.win.w, 4) != 0 {
-                                        drop(attached);
-                                        release(app);
-                                        return Err("Window unavailable".into());
-                                    }
-                                    SetWindowLongPtrW(t.win.w, -8, host);
-                                    if GetWindow(t.win.w, 4) != host {
-                                        drop(attached);
-                                        release(app);
-                                        return Err("Cannot dock this window".into());
-                                    }
-                                    if matches!(t.original.show, 2 | 3) {
-                                        ShowWindowAsync(t.win.w, 9);
-                                    }
-                                }
-                                attached.push(t);
+                            SetWindowLongPtrW(t.win.w, -8, host);
+                            if GetWindow(t.win.w, 4) != host {
+                                drop(attached);
+                                release(app);
+                                return Err("Cannot dock this window".into());
                             }
-                            drop(attached);
+                            if matches!(t.original.show, 2 | 3) {
+                                ShowWindowAsync(t.win.w, 9);
+                            }
                         }
-                        if let Err(e) = constrain(app, &ids) {
-                            release(app);
-                            return Err(e);
-                        }
-                        tokio::time::sleep(Duration::from_millis(160)).await;
-                        if let Err(e) = layout(app) {
-                            release(app);
-                            return Err(e);
-                        }
+                        attached.push(t);
                     }
-                    wins[0].focus();
-                    return Ok(listing(&apps));
+                    drop(attached);
                 }
-                tokio::time::sleep(Duration::from_millis(250)).await;
+                if let Err(e) = constrain(app, &ids) {
+                    release(app);
+                    return Err(e);
+                }
+                tokio::time::sleep(Duration::from_millis(160)).await;
+                if let Err(e) = layout(app) {
+                    release(app);
+                    return Err(e);
+                }
             }
-            return Err("Window unavailable".into());
+            if browsing {
+                if let Some(w) = previous.filter(|w| w.w != wins[0].w && w.alive()) {
+                    unsafe {
+                        ShowWindowAsync(w.w, 7);
+                    }
+                }
+            }
+            wins[0].focus();
+            if browsing {
+                let mut l = listing(&[]);
+                l.browsers = browser::rows();
+                return Ok(l);
+            }
+            return Ok(listing(&apps));
         }
     }
     Ok(listing(&catalog(&custom)))
@@ -758,18 +801,58 @@ fn desktop_live_resize() {
             std::thread::spawn(move || {
                 let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
                 let mut ok = true;
-                let apps = catalog(&[]);
-                ok &= !apps.is_empty();
-                for a in apps {
-                    let id = a.id;
-                    let check = || -> Result<()> {
+                let browsers = std::env::var_os("ORVIAN_BROWSERS").is_some();
+                let ids: Vec<String> = if browsers {
+                    let mut seen = std::collections::HashSet::new();
+                    browser::rows()
+                        .into_iter()
+                        .filter(|r| seen.insert(r.browser.clone()))
+                        .map(|r| r.id)
+                        .collect()
+                } else {
+                    catalog(&[]).into_iter().map(|a| a.id).collect()
+                };
+                ok &= if browsers {
+                    ids.len() == 5
+                } else {
+                    !ids.is_empty()
+                };
+                let mut ids = ids;
+                let mut first = None;
+                if browsers {
+                    let chrome = ids
+                        .iter()
+                        .find(|s| s.starts_with("Chrome/"))
+                        .unwrap()
+                        .clone();
+                    let second = browser::rows()
+                        .into_iter()
+                        .find(|r| r.browser == "Chrome" && r.id != chrome)
+                        .unwrap();
+                    ids.push(second.id);
+                    ids.push(chrome);
+                }
+                for (index, id) in ids.into_iter().enumerate() {
+                    let mut check = || -> Result<()> {
                         tauri::async_runtime::block_on(handle(
                             &app,
                             root.clone(),
-                            Op::Dock,
+                            if browsers { Op::Browse } else { Op::Dock },
                             vec![id.clone()],
                         ))?;
                         let tile = TILES.lock().unwrap().first().cloned().ok_or("not docked")?;
+                        if browsers {
+                            match index {
+                                0 => first = Some(tile.win.w),
+                                5 if Some(tile.win.w) == first => {
+                                    return Err("shared window".into())
+                                }
+                                6 if Some(tile.win.w) != first => {
+                                    return Err("did not restore original".into())
+                                }
+                                _ => {}
+                            }
+                        }
                         for step in 0..8 {
                             match step {
                                 0 => host.set_size(tauri::LogicalSize::new(1300., 850.)),
@@ -809,10 +892,13 @@ fn desktop_live_resize() {
                         Ok(())
                     };
                     let r = check();
-                    release(&app);
-                    println!("FIT {id} {r:?}");
+                    if !browsers {
+                        release(&app);
+                    }
+                    println!("FIT {} {r:?}", id.split('/').next().unwrap());
                     ok &= r.is_ok();
                 }
+                release(&app);
                 let _ = tx.send(ok);
                 app.exit(0);
             });

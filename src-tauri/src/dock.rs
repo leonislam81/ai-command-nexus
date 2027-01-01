@@ -86,6 +86,9 @@ pub fn directory() -> Directory {
         return Directory::default();
     };
     let base = PathBuf::from(local).join("Google/Chrome/User Data");
+    directory_at(base)
+}
+pub fn directory_at(base: PathBuf) -> Directory {
     // Deserialize only display metadata, never credentials or browsing data.
     let meta = std::fs::File::open(base.join("Local State"))
         .ok()

@@ -24,6 +24,8 @@ import {
   type Profile,
 } from "./preview";
 import "./workspace.css";
+import BrowserHub from "./BrowserHub";
+import { Globe } from "lucide-react";
 import DesktopApps from "./DesktopApps";
 type Verdict = "manual" | "unknown" | "verified" | "expired" | "mismatch";
 type Reply = {
@@ -42,6 +44,7 @@ const key = (id: string) =>
 const providers = platforms.map((p) => ({ ...p, code: key(p.id) }));
 const icon = (code: string) => providers.find((p) => p.code === code)!.id;
 export default function Workspace() {
+  const [browser, setBrowser] = useState(false);
   const [desktop, setDesktop] = useState(false);
   const [prefs, setPrefs] = useState(preferences),
     { light, bn, mask } = prefs;
@@ -250,6 +253,7 @@ export default function Workspace() {
   }, [id, provider, checks[id], bn]);
   function reset() {
     setDesktop(false);
+    setBrowser(false);
     focus("");
     stage("");
     pick("");
@@ -269,6 +273,10 @@ export default function Workspace() {
             ),
         );
         choose(available ?? "");
+      }
+      if (next === "browsers") {
+        setBrowser(true);
+        return;
       }
       if (next === "apps") {
         setDesktop(true);
@@ -305,6 +313,7 @@ export default function Workspace() {
         return;
       }
       setDesktop(false);
+      setBrowser(false);
       focus(a.id);
       stage("");
       show("");
@@ -576,7 +585,7 @@ export default function Workspace() {
       <aside className="rail">
         <div className="brand">
           <img src="/orvian.svg" alt="" /> Orvian{" "}
-          <small className="flag">2.0</small>
+          <small className="flag">3.0</small>
           <span className="sp" />
           <button
             className="icon"
@@ -626,11 +635,19 @@ export default function Workspace() {
           <>
             <button
               disabled={busy}
-              className={"nav " + (!active && !desktop ? "on" : "")}
+              className={"nav " + (!active && !browser && !desktop ? "on" : "")}
               onClick={() => home()}
             >
               <PanelLeft />
               {t("Dashboard", "ড্যাশবোর্ড")}
+            </button>
+            <button
+              className={"nav " + (browser ? "on" : "")}
+              disabled={busy}
+              onClick={() => home("browsers")}
+            >
+              <Globe />
+              {t("Browsers", "ব্রাউজার")}
             </button>
             <button
               className={"nav " + (desktop ? "on" : "")}
@@ -733,7 +750,8 @@ export default function Workspace() {
         </main>
       )}
       {desktop && !id && <DesktopApps bn={bn} lock={setBusy} />}
-      {!desktop && !id && (
+      {browser && !id && <BrowserHub bn={bn} mask={mask} lock={setBusy} />}{" "}
+      {!browser && !desktop && !id && (
         <main className="hub">
           {!rows.length ? (
             <section className="hero panel">

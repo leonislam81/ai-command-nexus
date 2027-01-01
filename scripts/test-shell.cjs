@@ -103,6 +103,30 @@ const assert = require("node:assert/strict");
         if (cmd !== "profile_action") throw Error("Unexpected IPC");
         window.calls.push(a);
         if (a.type === "apps") {
+          if (["browsers", "browse", "private"].includes(a.op)) {
+            if (a.op !== "browsers") window.selectedBrowser = a.ids;
+            return {
+              apps: {
+                browsers: [
+                  "Chrome",
+                  "Chrome",
+                  "Firefox",
+                  "Opera",
+                  "Brave",
+                  "Edge",
+                ].map((browser, i) => ({
+                  browser,
+                  label: "user" + i + "@example.test",
+                  slot: "Profile " + i,
+                  id: browser + "/" + i,
+                  running: false,
+                })),
+                docked: window.selectedBrowser || [],
+              },
+            };
+          }
+          if (a.op === "release") window.selectedBrowser = [];
+
           window.library ??= {
             items: [
               { id: "gemini", name: "Gemini", available: true },
@@ -350,6 +374,33 @@ const assert = require("node:assert/strict");
   await btn("Open Gemini");
   assert.equal(await p.evaluate(() => window.calls.at(-1).provider), "gemini");
   assert.deepEqual(errors, []);
+  await btn("Browsers");
+  await p.locator(".bh-row").first().waitFor();
+  if (process.env.ORVIAN_BROWSER_SHOT)
+    await p.screenshot({ path: process.env.ORVIAN_BROWSER_SHOT });
+  await p.locator(".bh-search input").fill("user1");
+  assert.equal(await p.locator(".bh-row").count(), 1);
+  await p.locator(".bh-row button[title]").click();
+  await p.locator(".bh-pins button").click();
+  const dropdown = p.locator(".bh-dock select");
+  await dropdown.waitFor();
+  assert.equal(await dropdown.inputValue(), "Chrome/1");
+  await dropdown.selectOption("Chrome/0");
+  await p.waitForFunction(() => window.selectedBrowser?.[0] === "Chrome/0");
+  await btn("All profiles");
+  await p.locator(".bh-search input").fill("");
+  await p.locator(".bh-bar button[title='Private window']").first().click();
+  await dropdown.waitFor();
+  assert.equal(
+    await p.evaluate(
+      () => window.calls.filter((c) => c.op === "private").length,
+    ),
+    1,
+  );
+  await btn("All profiles");
+  await btn("Add profile");
+  await btn("Done");
+  console.log("Browser Hub interactions passed");
   await btn("Desktop Apps");
   const card = (name) => p.locator(".app-card").filter({ hasText: name });
   await card("Muse").getByRole("button", { name: "Open" }).click();

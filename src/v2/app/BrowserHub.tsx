@@ -21,7 +21,9 @@ type Profile = {
   slot: string;
   running: boolean;
 };
-type Reply = { apps: { browsers: Profile[]; docked: string[] } };
+type Reply = {
+  apps: { created?: string; browsers: Profile[]; docked: string[] };
+};
 const names = ["Chrome", "Edge", "Brave", "Opera", "Firefox"];
 const logo = (s: string) => (
   <img alt="" width="32" height="32" src={`/browsers/${s}.svg`} />
@@ -43,6 +45,7 @@ export default function BrowserHub({
     [error, fail] = useState(""),
     [privateMode, priv] = useState(false),
     [expanded, expand] = useState<string[]>(["Chrome"]),
+    [label, setLabel] = useState(""),
     [chosen, choose] = useState(""),
     [pins, pin] = useState<string[]>(() => {
       try {
@@ -68,6 +71,17 @@ export default function BrowserHub({
       fail("");
     }
     try {
+      if (op === "createprofile") {
+        const result = await invoke<Reply>("profile_action", {
+          action: { type: "apps", op, ids: [id, label.trim()] },
+        });
+        if (!result.apps.created) throw Error("Profile creation failed");
+        id = result.apps.created;
+        set(result.apps.browsers);
+        setLabel("");
+        choose("");
+        op = "browse";
+      }
       let { apps } = await invoke<Reply>("profile_action", {
         action: { type: "apps", op, ids: id ? [id] : [] },
       });
@@ -287,29 +301,55 @@ export default function BrowserHub({
             <h2>{t("Add profile", "প্রোফাইল যোগ করুন")}</h2>
             <p>
               {t(
-                "Existing profiles appear automatically. Create a profile in the browser’s own profile menu, then choose Refresh here.",
-                "বর্তমান প্রোফাইল নিজেই দেখা যায়। নতুন প্রোফাইল ব্রাউজারের প্রোফাইল মেনুতে তৈরি করে এখানে রিফ্রেশ করুন।",
+                "Create an independent browser profile. Sign in once in the new window. Existing browser profiles stay unchanged.",
+                "আলাদা প্রোফাইল তৈরি করে নতুন উইন্ডোতে একবার লগইন করুন। আগের প্রোফাইল অপরিবর্তিত থাকবে।",
               )}
             </p>
-            {names
-              .filter((s) => chosen === "all" || s === chosen)
-              .map((s) => {
-                let a = rows.find((o) => o.browser === s);
-                return (
-                  a && (
-                    <button
-                      key={s}
-                      disabled={busy}
-                      onClick={() => void run("browse", a.id)}
-                    >
-                      {logo(s)}
-                      {s}
-                      <ArrowUpRight />
-                    </button>
-                  )
-                );
-              })}
-            <button className="bh-primary" onClick={() => choose("")}>
+            {chosen !== "all" && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (label.trim()) void run("createprofile", chosen);
+                }}
+              >
+                <label>
+                  {chosen} · {t("Profile name", "প্রোফাইলের নাম")}
+                  <input
+                    autoFocus
+                    required
+                    maxLength={60}
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                    placeholder={t("Work, Personal…", "অফিস, ব্যক্তিগত…")}
+                  />
+                </label>
+                <button disabled={busy || !label.trim()} className="bh-primary">
+                  <Plus />
+                  {t("Create and open", "তৈরি করে খুলুন")}
+                </button>
+              </form>
+            )}
+            {chosen === "all" &&
+              names
+                .filter((s) => chosen === "all" || s === chosen)
+                .map((s) => {
+                  let a = rows.find((o) => o.browser === s);
+                  return (
+                    a && (
+                      <button key={s} disabled={busy} onClick={() => choose(s)}>
+                        {logo(s)}
+                        {s}
+                        <ArrowUpRight />
+                      </button>
+                    )
+                  );
+                })}
+            <button
+              onClick={() => {
+                choose("");
+                setLabel("");
+              }}
+            >
               <Check />
               {t("Done", "ঠিক আছে")}
             </button>
@@ -319,8 +359,8 @@ export default function BrowserHub({
       <div className="bh-note">
         <Globe />
         {t(
-          "Windows stay open when undocked. Close private windows in the browser to end private browsing.",
-          "ডক ছাড়লেও উইন্ডো খোলা থাকবে। প্রাইভেট ব্রাউজিং শেষ করতে সেই উইন্ডো বন্ধ করুন।",
+          "Private opens a fresh profile. Check the browser’s private indicator. Undocking does not close windows.",
+          "প্রাইভেট নতুন প্রোফাইলে খুলবে। ব্রাউজারের প্রাইভেট চিহ্ন দেখুন। ডক ছাড়লে উইন্ডো বন্ধ হয় না।",
         )}
       </div>
     </main>

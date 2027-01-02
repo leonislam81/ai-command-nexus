@@ -34,7 +34,7 @@ const ENGINES: [(&str, &str, &str); 5] = [
     ("Firefox", "Mozilla Firefox/firefox.exe", "Mozilla/Firefox"),
 ];
 
-pub fn rows() -> Vec<BrowserRow> {
+fn installed_rows() -> Vec<BrowserRow> {
     let mut out = vec![];
     for (browser, rel, data) in ENGINES {
         let Some(exe) = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
@@ -125,7 +125,7 @@ impl Drop for Page {
     }
 }
 pub async fn open(root: &Path, id: &str, private: bool) -> Result<Win> {
-    let row = rows()
+    let row = rows(root)
         .into_iter()
         .find(|r| r.id == id)
         .ok_or("Unknown browser profile")?;
@@ -147,29 +147,8 @@ pub async fn open(root: &Path, id: &str, private: bool) -> Result<Win> {
     std::fs::write(&page.0,format!("<!doctype html><meta charset=utf-8><title>{marker}</title><style>body{{background:#0c101b;color:#edf5fc;display:grid;place-content:center;height:90vh;text-align:center;font:16px Segoe UI}}b{{color:#72eed9;font-size:32px}}</style><b>Orvian · {}</b><p>Press Ctrl + L to browse or Ctrl + T for a new tab.</p>",row.browser)).map_err(|_|"Cannot write start page")?;
     let url = tauri::Url::from_file_path(&page.0).map_err(|_| "Invalid start page")?;
     let before: Vec<_> = windows().iter().map(|w| w.win.w).collect();
-    let mut cmd = Command::new(&row.exe);
-    if row.browser == "Firefox" {
-        if !row.slot.is_empty() {
-            cmd.arg("-P").arg(&row.slot);
-        }
-        cmd.arg(if private {
-            "-private-window"
-        } else {
-            "-new-window"
-        });
-    } else {
-        if !row.slot.is_empty() {
-            cmd.arg(format!("--profile-directory={}", row.slot));
-        }
-        cmd.arg("--new-window");
-        if private {
-            cmd.arg(match row.browser.as_str() {
-                "Edge" => "--inprivate",
-                "Opera" => "--private",
-                _ => "--incognito",
-            });
-        }
-    }
+    let dir = directory(root, id, private);
+    let mut cmd = command(&row, dir.as_deref(), private)?;
     let mut child = cmd
         .arg(url.as_str())
         .creation_flags(0x08000000)
@@ -198,4 +177,222 @@ pub async fn open(root: &Path, id: &str, private: bool) -> Result<Win> {
         }
     }
     Err("Browser window not identified".into())
+}
+
+#[derive(Serialize, Deserialize)]
+struct Managed {
+    key: UuidKey,
+    engine: String,
+    name: String,
+}
+type UuidKey = String;
+fn managed(root: &Path) -> Result<Vec<Managed>> {
+    let path = root.join("browser-profiles.json");
+    if !path.exists() {
+        return Ok(vec![]);
+    }
+    serde_json::from_slice(&std::fs::read(path).map_err(|_| "Cannot read profiles")?)
+        .map_err(|_| "Invalid profile index".into())
+}
+pub fn create(root: &Path, args: &[String]) -> Result<String> {
+    let [browser, label] = args else {
+        return Err("Choose a browser and name".into());
+    };
+    let name = label.trim();
+    if name.is_empty()
+        || name.chars().count() > 60
+        || name.chars().any(char::is_control)
+        || !installed_rows().iter().any(|r| &r.browser == browser)
+    {
+        return Err("Invalid profile".into());
+    }
+    let mut items = managed(root)?;
+    if items
+        .iter()
+        .any(|r| r.engine == *browser && r.name.to_lowercase() == name.to_lowercase())
+    {
+        return Err("Profile name already in use".into());
+    }
+    let key = Uuid::new_v4().to_string();
+    items.push(Managed {
+        key: key.clone(),
+        engine: browser.clone(),
+        name: name.into(),
+    });
+    std::fs::create_dir_all(root).map_err(|_| "Cannot create profile directory")?;
+    let tmp = root.join(format!("index-{key}.tmp"));
+    std::fs::write(
+        &tmp,
+        serde_json::to_vec(&items).map_err(|_| "Invalid profile")?,
+    )
+    .and_then(|_| std::fs::rename(tmp, root.join("browser-profiles.json")))
+    .map_err(|_| "Cannot save profile")?;
+    Ok(format!("managed:{key}"))
+}
+pub fn rows(root: &Path) -> Vec<BrowserRow> {
+    let mut out = installed_rows();
+    for m in managed(root).unwrap_or_default() {
+        if Uuid::parse_str(&m.key).is_err() {
+            continue;
+        }
+        let Some(exe) = out
+            .iter()
+            .find(|r| r.browser == m.engine)
+            .map(|r| r.exe.clone())
+        else {
+            continue;
+        };
+        let id = format!("managed:{}", m.key);
+        let running = OPEN.lock().unwrap().get(&id).is_some_and(|w| w.alive());
+        out.push(BrowserRow {
+            id,
+            browser: m.engine,
+            label: m.name,
+            slot: "Orvian".into(),
+            running,
+            exe,
+        })
+    }
+    out
+}
+fn directory(root: &Path, id: &str, private: bool) -> Option<PathBuf> {
+    if private {
+        return Some(
+            root.join("private-windows")
+                .join(Uuid::new_v4().to_string()),
+        );
+    }
+    let uuid = Uuid::parse_str(id.strip_prefix("managed:")?).ok()?;
+    Some(root.join("browser-data").join(uuid.to_string()))
+}
+fn command(row: &BrowserRow, dir: Option<&Path>, private: bool) -> Result<Command> {
+    let mut cmd = Command::new(&row.exe);
+    if let Some(folder) = dir {
+        std::fs::create_dir_all(folder).map_err(|_| "Cannot create browser storage")?;
+        if row.browser == "Firefox" {
+            cmd.args(["-no-remote", "-profile"]).arg(folder);
+        } else {
+            cmd.arg(format!("--user-data-dir={}", folder.display()))
+                .args(["--no-first-run", "--no-default-browser-check"]);
+        }
+    } else if !row.slot.is_empty() {
+        if row.browser == "Firefox" {
+            cmd.arg("-P").arg(&row.slot);
+        } else {
+            cmd.arg(format!("--profile-directory={}", row.slot));
+        }
+    }
+    if row.browser == "Firefox" {
+        cmd.arg(if private {
+            "-private-window"
+        } else {
+            "-new-window"
+        });
+    } else {
+        cmd.arg("--new-window");
+        if private {
+            cmd.arg(match row.browser.as_str() {
+                "Edge" => "--inprivate",
+                "Opera" => "--private",
+                _ => "--incognito",
+            });
+        }
+    }
+    Ok(cmd)
+}
+#[test]
+fn profile_boundaries() {
+    let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let Some(browser) = installed_rows().into_iter().next() else {
+        return;
+    };
+    let args = [browser.browser.clone(), "../A".into()];
+    let a = create(&root, &args).unwrap();
+    assert!(create(&root, &args).is_err());
+    let b = create(&root, &[browser.browser, "B".into()]).unwrap();
+    let normal = directory(&root, &a, false).unwrap();
+    assert!(normal.starts_with(root.join("browser-data")));
+    assert_ne!(Some(normal.clone()), directory(&root, &b, false));
+    assert_ne!(Some(normal), directory(&root, &a, true));
+    assert_ne!(directory(&root, &a, true), directory(&root, &a, true));
+    assert!(directory(&root, "managed:../A", false).is_none());
+    assert!(rows(&root).iter().any(|r| r.id == a));
+    std::fs::remove_file(root.join("browser-profiles.json")).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
+
+#[test]
+#[ignore = "launches real browsers with empty test directories"]
+fn live_storage() {
+    if std::env::var_os("ORVIAN_STORAGE_TEST").is_none() {
+        return;
+    }
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let nonce = Uuid::new_v4().simple().to_string();
+    let key = nonce.clone();
+    std::thread::spawn(move || {
+        for socket in listener.incoming().flatten() {
+            let key = key.clone();
+            std::thread::spawn(move || {
+                let mut s = socket;
+                let mut buf = [0; 8192];
+                let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
+                let n = s.read(&mut buf).unwrap_or(0);
+                if !buf[..n].starts_with(format!("GET /{key} HTTP/1.1").as_bytes()) {
+                    return;
+                }
+                let html=format!("<title>Testing</title><script>let k='test{key}';let clean=!localStorage.getItem(k)&&!document.cookie.includes(k+'=');localStorage.setItem(k,'sample');document.cookie=k+'=sample; SameSite=Strict';document.title=(clean&&localStorage.getItem(k)==='sample'&&document.cookie.includes(k+'=sample')?'PASS':'FAIL')+'{key}';</script>Orvian disposable storage test. You may close this window.");
+                let _=write!(s,"HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{html}",html.len());
+            });
+        }
+    });
+    let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let mut seen = std::collections::HashSet::new();
+    let mut all = true;
+    for row in installed_rows() {
+        if !seen.insert(row.browser.clone()) {
+            continue;
+        }
+        let mut handles = vec![];
+        for step in 0..3 {
+            let private = step == 2;
+            let folder = directory(&root, &format!("managed:{}", Uuid::new_v4()), private).unwrap();
+            let mut child = command(&row, Some(&folder), private)
+                .unwrap()
+                .arg(format!("http://{addr}/{nonce}"))
+                .spawn()
+                .unwrap();
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            let mut ok = false;
+            for _ in 0..75 {
+                std::thread::sleep(Duration::from_millis(200));
+                if let Some(w) = windows().into_iter().find(|w| {
+                    !handles.contains(&w.win.w) && marked(w.win.w, &format!("PASS{nonce}"))
+                }) {
+                    handles.push(w.win.w);
+                    ok = true;
+                    break;
+                }
+            }
+            println!("STORAGE {} {step} {ok}", row.browser);
+            all &= ok;
+        }
+        for h in handles {
+            if marked(h, &format!("PASS{nonce}")) {
+                #[link(name = "user32")]
+                extern "system" {
+                    fn PostMessageW(h: isize, m: u32, w: usize, l: isize) -> i32;
+                }
+                unsafe {
+                    PostMessageW(h, 0x10, 0, 0);
+                }
+            }
+        }
+    }
+    assert!(all && seen.len() == 5);
 }

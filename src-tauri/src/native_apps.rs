@@ -41,6 +41,7 @@ pub struct Item {
 #[serde(rename_all = "lowercase")]
 pub enum Op {
     Browsers,
+    CreateProfile,
     Browse,
     Private,
     List,
@@ -53,6 +54,7 @@ pub enum Op {
 #[derive(Serialize)]
 pub struct Listing {
     browsers: Vec<browser::BrowserRow>,
+    created: Option<String>,
     items: Vec<Item>,
     docked: Vec<String>,
 }
@@ -408,7 +410,7 @@ fn minimum<'a>(ids: impl ExactSizeIterator<Item = &'a str>) -> (f64, f64) {
             "chatgpt" => (540., 600.),
             "claude" => (616., 500.),
             "muse" => (656., 492.),
-            _ if id.contains('/') => (800., 560.),
+            _ if (id.contains('/') || id.starts_with("managed:")) => (800., 560.),
             _ => (538., 492.),
         };
         w = f64::max(w, mw);
@@ -586,6 +588,7 @@ fn listing(apps: &[App]) -> Listing {
         items,
         docked,
         browsers: vec![],
+        created: None,
     }
 }
 pub async fn handle(app: &AppHandle, root: PathBuf, op: Op, ids: Vec<String>) -> Result<Listing> {
@@ -594,9 +597,16 @@ pub async fn handle(app: &AppHandle, root: PathBuf, op: Op, ids: Vec<String>) ->
     let mut custom = load(&root)?;
     let apps = catalog(&custom);
     match op {
+        Op::CreateProfile => {
+            let id = browser::create(&root, &ids)?;
+            let mut l = listing(&[]);
+            l.browsers = browser::rows(&root);
+            l.created = Some(id);
+            return Ok(l);
+        }
         Op::Browsers => {
             let mut l = listing(&[]);
-            l.browsers = browser::rows();
+            l.browsers = browser::rows(&root);
             return Ok(l);
         }
         Op::List => {}
@@ -645,7 +655,7 @@ pub async fn handle(app: &AppHandle, root: PathBuf, op: Op, ids: Vec<String>) ->
                 .lock()
                 .unwrap()
                 .first()
-                .filter(|t| t.id.contains('/'))
+                .filter(|t| t.id.contains('/') || t.id.starts_with("managed:"))
                 .map(|t| t.win);
             release(app);
             let browsing = matches!(op, Op::Browse | Op::Private);
@@ -746,7 +756,7 @@ pub async fn handle(app: &AppHandle, root: PathBuf, op: Op, ids: Vec<String>) ->
             wins[0].focus();
             if browsing {
                 let mut l = listing(&[]);
-                l.browsers = browser::rows();
+                l.browsers = browser::rows(&root);
                 return Ok(l);
             }
             return Ok(listing(&apps));
@@ -804,7 +814,7 @@ fn desktop_live_resize() {
                 let browsers = std::env::var_os("ORVIAN_BROWSERS").is_some();
                 let ids: Vec<String> = if browsers {
                     let mut seen = std::collections::HashSet::new();
-                    browser::rows()
+                    browser::rows(&root)
                         .into_iter()
                         .filter(|r| seen.insert(r.browser.clone()))
                         .map(|r| r.id)
@@ -825,12 +835,23 @@ fn desktop_live_resize() {
                         .find(|s| s.starts_with("Chrome/"))
                         .unwrap()
                         .clone();
-                    let second = browser::rows()
+                    let second = browser::rows(&root)
                         .into_iter()
                         .find(|r| r.browser == "Chrome" && r.id != chrome)
                         .unwrap();
                     ids.push(second.id);
                     ids.push(chrome);
+                }
+                let managed = std::env::var_os("ORVIAN_MANAGED_TEST").is_some() && browsers;
+                if managed {
+                    let mut group = vec![];
+                    for id in ids.iter().take(5) {
+                        let engine = id.split('/').next().unwrap();
+                        let a = browser::create(&root, &[engine.into(), "Test A".into()]).unwrap();
+                        let b = browser::create(&root, &[engine.into(), "Test B".into()]).unwrap();
+                        group.extend([a.clone(), b, a]);
+                    }
+                    ids = group;
                 }
                 for (index, id) in ids.into_iter().enumerate() {
                     let mut check = || -> Result<()> {
@@ -842,7 +863,7 @@ fn desktop_live_resize() {
                         ))?;
                         let tile = TILES.lock().unwrap().first().cloned().ok_or("not docked")?;
                         if browsers {
-                            match index {
+                            match if managed { [0, 5, 6][index % 3] } else { index } {
                                 0 => first = Some(tile.win.w),
                                 5 if Some(tile.win.w) == first => {
                                     return Err("shared window".into())
@@ -853,7 +874,7 @@ fn desktop_live_resize() {
                                 _ => {}
                             }
                         }
-                        for step in 0..8 {
+                        for step in 0..if managed { 2 } else { 8 } {
                             match step {
                                 0 => host.set_size(tauri::LogicalSize::new(1300., 850.)),
                                 1 => host.maximize(),
@@ -895,7 +916,7 @@ fn desktop_live_resize() {
                     if !browsers {
                         release(&app);
                     }
-                    println!("FIT {} {r:?}", id.split('/').next().unwrap());
+                    println!("FIT {index} {r:?}");
                     ok &= r.is_ok();
                 }
                 release(&app);

@@ -193,3 +193,13 @@
     padding: 16px;
   }
 }
+
+.bh-overlay input {
+  width: 100%;
+  margin: 12px 0;
+  padding: 13px;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}

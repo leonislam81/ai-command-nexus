@@ -103,6 +103,18 @@ const assert = require("node:assert/strict");
         if (cmd !== "profile_action") throw Error("Unexpected IPC");
         window.calls.push(a);
         if (a.type === "apps") {
+          if (a.op === "createprofile") {
+            window.extra = {
+              browser: a.ids[0],
+              label: a.ids[1],
+              slot: "Orvian",
+              id: "managed:test",
+              running: false,
+            };
+            return {
+              apps: { created: "managed:test", browsers: [window.extra] },
+            };
+          }
           if (["browsers", "browse", "private"].includes(a.op)) {
             if (a.op !== "browsers") window.selectedBrowser = a.ids;
             return {
@@ -114,13 +126,15 @@ const assert = require("node:assert/strict");
                   "Opera",
                   "Brave",
                   "Edge",
-                ].map((browser, i) => ({
-                  browser,
-                  label: "user" + i + "@example.test",
-                  slot: "Profile " + i,
-                  id: browser + "/" + i,
-                  running: false,
-                })),
+                ]
+                  .map((browser, i) => ({
+                    browser,
+                    label: "user" + i + "@example.test",
+                    slot: "Profile " + i,
+                    id: browser + "/" + i,
+                    running: false,
+                  }))
+                  .concat(window.extra ? [window.extra] : []),
                 docked: window.selectedBrowser || [],
               },
             };
@@ -400,6 +414,13 @@ const assert = require("node:assert/strict");
   await btn("All profiles");
   await btn("Add profile");
   await btn("Done");
+  await btn("Add profile");
+  await p.locator(".bh-overlay button").first().click();
+  await p.fill(".bh-overlay input", "Test Work");
+  await btn("Create and open");
+  await dropdown.waitFor();
+  assert.equal(await dropdown.inputValue(), "managed:test");
+  await btn("All profiles");
   console.log("Browser Hub interactions passed");
   await btn("Desktop Apps");
   const card = (name) => p.locator(".app-card").filter({ hasText: name });

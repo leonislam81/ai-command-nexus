@@ -250,3 +250,63 @@ impl Hub {
         true
     }
 }
+
+impl Hub {
+    /// Resolve the destination from the stored account, never a caller-provided URL.
+    pub fn select_messaging(
+        &mut self,
+        space: Uuid,
+        id: Uuid,
+    ) -> Result<(Ticket, Storage, &'static str)> {
+        let item = self
+            .list(space)?
+            .into_iter()
+            .find(|i| i.id == id)
+            .ok_or("Unknown account")?;
+        let url = match item.service {
+            Service::Social(Social::WhatsApp | Social::WhatsAppBusiness) => {
+                "https://web.whatsapp.com/"
+            }
+            Service::Social(Social::Telegram) => "https://web.telegram.org/",
+            _ => return Err("Unsupported messaging service".into()),
+        };
+        let (ticket, storage) = self.select(space, id)?;
+        Ok((ticket, storage, url))
+    }
+}
+
+#[test]
+fn messaging_accounts_keep_distinct_storage_across_switches() -> Result<()> {
+    let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let mut hub = Hub::open(&root)?;
+    let space = hub.create("Social")?;
+    let other = hub.create("Other")?;
+    let mut accounts = vec![];
+    for social in [Social::WhatsApp, Social::WhatsAppBusiness, Social::Telegram] {
+        for n in 1..=3 {
+            let id = hub.add(space, Service::Social(social), &format!("{social:?} {n}"))?;
+            let (_, storage, url) = hub.select_messaging(space, id)?;
+            assert_eq!(
+                url,
+                if social == Social::Telegram {
+                    "https://web.telegram.org/"
+                } else {
+                    "https://web.whatsapp.com/"
+                }
+            );
+            assert!(accounts.iter().all(|(_, previous)| previous != &storage));
+            accounts.push((id, storage));
+        }
+    }
+    drop(hub);
+    let mut hub = Hub::open(&root)?;
+    for (id, storage) in accounts {
+        assert!(hub.select_messaging(other, id).is_err());
+        assert_eq!(hub.select_messaging(space, id)?.1, storage);
+        hub.archive(space, id, true)?;
+        assert!(hub.select_messaging(space, id).is_err());
+    }
+    drop(hub);
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}

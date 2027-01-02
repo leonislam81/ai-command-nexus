@@ -169,6 +169,11 @@ pub async fn open(root: &Path, id: &str, private: bool) -> Result<Win> {
                 continue;
             }
             if marked(w.win.w, &marker) {
+                if private {
+                    if let Some(path) = dir.clone() {
+                        watch_private(w.win.pid, path);
+                    }
+                }
                 if !private {
                     OPEN.lock().unwrap().insert(id.into(), w.win);
                 }
@@ -291,11 +296,12 @@ fn command(row: &BrowserRow, dir: Option<&Path>, private: bool) -> Result<Comman
     } else {
         cmd.arg("--new-window");
         if private {
-            cmd.arg(match row.browser.as_str() {
-                "Edge" => "--inprivate",
-                "Opera" => "--private",
-                _ => "--incognito",
-            });
+            cmd.arg("--disable-background-mode")
+                .arg(match row.browser.as_str() {
+                    "Edge" => "--inprivate",
+                    "Opera" => "--private",
+                    _ => "--incognito",
+                });
         }
     }
     Ok(cmd)
@@ -357,6 +363,7 @@ fn live_storage() {
             continue;
         }
         let mut handles = vec![];
+        let mut cleanup = None;
         for step in 0..3 {
             let private = step == 2;
             let folder = directory(&root, &format!("managed:{}", Uuid::new_v4()), private).unwrap();
@@ -374,6 +381,10 @@ fn live_storage() {
                 if let Some(w) = windows().into_iter().find(|w| {
                     !handles.contains(&w.win.w) && marked(w.win.w, &format!("PASS{nonce}"))
                 }) {
+                    if private {
+                        watch_private(w.win.pid, folder.clone());
+                        cleanup = Some(folder.clone());
+                    }
                     handles.push(w.win.w);
                     ok = true;
                     break;
@@ -393,6 +404,78 @@ fn live_storage() {
                 }
             }
         }
+        if let Some(path) = cleanup {
+            for _ in 0..100 {
+                if !path.exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            println!("CLEAN {} {}", row.browser, !path.exists());
+            all &= !path.exists();
+        } else {
+            all = false
+        }
     }
     assert!(all && seen.len() == 5);
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn WaitForSingleObject(h: isize, timeout: u32) -> u32;
+}
+// Only clean up a newly allocated private directory, after its browser process exits.
+fn watch_private(pid: u32, folder: PathBuf) {
+    if folder
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|n| n.to_str())
+        != Some("private-windows")
+        || folder
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|s| Uuid::parse_str(s).ok())
+            .is_none()
+    {
+        return;
+    }
+    let h = unsafe { OpenProcess(0x100000, 0, pid) };
+    if h == 0 {
+        return;
+    }
+    std::thread::spawn(move || {
+        let result = unsafe {
+            let r = WaitForSingleObject(h, u32::MAX);
+            CloseHandle(h);
+            r
+        };
+        if result != 0 {
+            return;
+        }
+        for _ in 0..60 {
+            if !folder
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_dir() && !m.is_symlink())
+            {
+                return;
+            }
+            if std::fs::remove_dir_all(&folder).is_ok() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+}
+#[test]
+#[ignore = "explicitly selected local Chrome profile"]
+fn selected_profile_window() {
+    let Ok(slot) = std::env::var("ORVIAN_CHECK_PROFILE") else {
+        return;
+    };
+    assert!(crate::dock::valid(&slot));
+    let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let win =
+        tauri::async_runtime::block_on(open(&root, &format!("Chrome/{slot}"), false)).unwrap();
+    win.focus();
+    println!("SELECTED {}", win.w);
 }

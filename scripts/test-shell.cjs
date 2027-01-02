@@ -320,7 +320,7 @@ const assert = require("node:assert/strict");
   await btn("Edit #02");
   await btn("Remove");
   await btn("Confirm removal");
-  assert.equal(await p.getByText("Work").count(), 0);
+  assert.equal(await p.locator(".railitems").getByText("Work", { exact: true }).count(), 0);
   assert(
     !(await p.evaluate(() =>
       window.calls.some((a) =>
@@ -493,7 +493,24 @@ const assert = require("node:assert/strict");
   );
   await btn("Dashboard");
   await has("My accounts");
+  for (const label of [
+    "Workspaces",
+    "Split Screen",
+    "Email",
+    "Tools",
+    "Prompts",
+    "Automation",
+    "Notifications",
+    "Health & Backup",
+    "Assistant",
+    "Settings",
+  ]) {
+    await btn(label);
+  }
+  await btn("Dashboard");
+  await has("My accounts");
   assert.deepEqual(errors, []);
+  console.log("Orvian 3.5-6.0 suite navigation tests passed");
   console.log("Desktop Apps interaction tests passed");
   console.log(
     "Browser login and in-app chat UI tests passed (test IPC adapter)",

@@ -21,7 +21,7 @@ fn all_services_get_independent_profiles() {
     let mut h = root.open();
     let s = h.create("Personal").unwrap();
     let mut paths = std::collections::HashSet::new();
-    assert_eq!(Service::ALL.len(), 17);
+    assert_eq!(Service::ALL.len(), 25);
     for &service in Service::ALL {
         assert_eq!(Service::parse(service.key()).unwrap(), service);
         for i in 1..=4 {
@@ -32,7 +32,7 @@ fn all_services_get_independent_profiles() {
             assert!(paths.insert(path));
         }
     }
-    assert_eq!(h.list(s).unwrap().len(), 68);
+    assert_eq!(h.list(s).unwrap().len(), 100);
     assert!(Service::parse("../chrome").is_err());
 }
 #[test]

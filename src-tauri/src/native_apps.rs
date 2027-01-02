@@ -192,6 +192,12 @@ fn catalog(custom: &[Custom]) -> Vec<App> {
         ("claude", "Claude", "Claude/Claude.exe"),
         ("chatgpt", "ChatGPT", "ChatGPT/ChatGPT.exe"),
         ("codex", "Codex", "Codex/Codex.exe"),
+        ("telegram", "Telegram Desktop", "Telegram Desktop/Telegram.exe"),
+        ("discord", "Discord", "Discord/Discord.exe"),
+        ("slack", "Slack", "slack/slack.exe"),
+        ("notion", "Notion", "Notion/Notion.exe"),
+        ("github-desktop", "GitHub Desktop", "GitHubDesktop/GitHubDesktop.exe"),
+        ("spotify", "Spotify", "Spotify/Spotify.exe"),
     ] {
         if apps.iter().any(|a| a.id == id) {
             continue;

@@ -1,4 +1,17 @@
-import { Users } from "lucide-react";
+import {
+  Users,
+  Activity,
+  Bell,
+  Columns2,
+  Command,
+  Layers,
+  Lock,
+  Mail,
+  Sparkles,
+  Wrench,
+  Zap,
+  BookOpen,
+} from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -28,6 +41,31 @@ import "./workspace.css";
 import BrowserHub from "./BrowserHub";
 import { Globe } from "lucide-react";
 import DesktopApps from "./DesktopApps";
+import CommandCenter, { type PaletteCommand } from "./CommandCenter";
+import SplitScreen from "./SplitScreen";
+import WorkspacesView from "./WorkspacesView";
+import EmailHub from "./EmailHub";
+import NotificationsCenter from "./NotificationsCenter";
+import ProductivityTools from "./ProductivityTools";
+import PromptLibrary from "./PromptLibrary";
+import AutomationHub from "./AutomationHub";
+import SystemHealth from "./SystemHealth";
+import OrvianAssistant from "./OrvianAssistant";
+import LockScreen from "./LockScreen";
+import SettingsView from "./SettingsView";
+import {
+  DEFAULT_WORKSPACES,
+  loadJson,
+  saveJson,
+  STORAGE_KEYS,
+  uid,
+  type NotificationItem,
+  type OrvianView,
+  type ThemeMode,
+  type WorkflowItem,
+  type WorkspaceConfig,
+} from "./workspaces";
+import "./modules.css";
 type Verdict = "manual" | "unknown" | "verified" | "expired" | "mismatch";
 type Reply = {
   slots?: string[];
@@ -47,6 +85,50 @@ const icon = (code: string) => providers.find((p) => p.code === code)!.id;
 export default function Workspace() {
   const [browser, setBrowser] = useState("");
   const [desktop, setDesktop] = useState(false);
+  const [extraView, setExtraView] = useState<OrvianView | "">("");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [toast, setToast] = useState("");
+  const [theme, setTheme] = useState<ThemeMode>(() =>
+    loadJson<ThemeMode>(STORAGE_KEYS.theme, "dark"),
+  );
+  const [workspaces, setWorkspaces] = useState<WorkspaceConfig[]>(() =>
+    loadJson<WorkspaceConfig[]>(STORAGE_KEYS.workspaces, DEFAULT_WORKSPACES),
+  );
+  const [activeWsId, setActiveWsId] = useState<string>(() =>
+    loadJson<string>(STORAGE_KEYS.activeWorkspace, DEFAULT_WORKSPACES[0].id),
+  );
+  const [dnd, setDnd] = useState<boolean>(() =>
+    loadJson<boolean>(STORAGE_KEYS.dnd, false),
+  );
+  const [privacyPreview, setPrivacyPreview] = useState<boolean>(() =>
+    loadJson<boolean>(STORAGE_KEYS.privacyPreview, true),
+  );
+  const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
+    loadJson<NotificationItem[]>(STORAGE_KEYS.notifications, []),
+  );
+  const activeWs =
+    workspaces.find((w) => w.id === activeWsId) ?? workspaces[0];
+  const notify = (title: string, preview: string, service = "Orvian", targetView: OrvianView = "dashboard") => {
+    const next: NotificationItem[] = [
+      { id: uid("n"), service, title, preview, read: false, muted: false, timestamp: Date.now(), targetView },
+      ...notifications,
+    ].slice(0, 50);
+    setNotifications(next);
+    saveJson(STORAGE_KEYS.notifications, next);
+  };
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? "" : cur)), 2800);
+  };
+  const persistWorkspaces = (next: WorkspaceConfig[]) => {
+    setWorkspaces(next);
+    saveJson(STORAGE_KEYS.workspaces, next);
+  };
+  const switchWorkspace = (id: string) => {
+    setActiveWsId(id);
+    saveJson(STORAGE_KEYS.activeWorkspace, id);
+  };
   const [prefs, setPrefs] = useState(preferences),
     { light, bn, mask } = prefs;
   const t = (en: string, bd: string) => (bn ? bd : en);
@@ -226,9 +308,12 @@ export default function Workspace() {
   }
   useEffect(() => {
     document.body.classList.toggle("light", light);
+    document.body.classList.toggle("theme-oled", !light && theme === "oled");
+    document.body.classList.toggle("theme-midnight", !light && theme === "midnight");
     document.documentElement.lang = bn ? "bn" : "en";
     save(prefs);
-  }, [prefs]);
+    saveJson(STORAGE_KEYS.theme, theme);
+  }, [prefs, theme, light, bn]);
   useEffect(() => {
     void call("hide", {}, (r) => {
       if (r.pending)
@@ -255,11 +340,42 @@ export default function Workspace() {
   function reset() {
     setDesktop(false);
     setBrowser("");
+    setExtraView("");
     focus("");
     stage("");
     pick("");
     search("");
     show("");
+  }
+  function navigate(view: OrvianView) {
+    if (view === "dashboard") {
+      home();
+      return;
+    }
+    if (view === "browsers" || view === "social" || view === "apps") {
+      home(view);
+      return;
+    }
+    if (busy) return;
+    call(adding ? "cancel" : "hide", adding ? { id: adding } : {}, () => {
+      reset();
+      setExtraView(view);
+    });
+  }
+  function runWorkflowAction(action: WorkflowItem["actions"][number]) {
+    if (action.kind === "navigate") {
+      navigate(action.value as OrvianView);
+    } else if (action.kind === "dnd") {
+      const next = action.value === "on";
+      setDnd(next);
+      saveJson(STORAGE_KEYS.dnd, next);
+      showToast(next ? t("Do Not Disturb enabled.", "DND চালু হয়েছে।") : t("DND disabled.", "DND বন্ধ হয়েছে।"));
+    } else if (action.kind === "privacy") {
+      setPrefs((prev) => ({ ...prev, mask: action.value === "on" }));
+    } else if (action.kind === "timer") {
+      notify("Focus Session", "Pomodoro timer ready in Productivity Tools.", "Automation", "tools");
+      showToast(t("Focus session ready.", "ফোকাস সেশন প্রস্তুত।"));
+    }
   }
   function home(next = "", service = "") {
     if (busy) return;
@@ -315,6 +431,7 @@ export default function Workspace() {
       }
       setDesktop(false);
       setBrowser("");
+      setExtraView("");
       focus(a.id);
       stage("");
       show("");
@@ -372,12 +489,10 @@ export default function Workspace() {
   }
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (modal || adding || busy) return;
+      if (locked || modal || adding || busy) return;
       if (e.ctrlKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        document
-          .querySelector<HTMLInputElement>(".rail input[type=search]")
-          ?.focus();
+        setPaletteOpen((open) => !open);
       }
       if (e.ctrlKey && e.key.toLowerCase() === "n") {
         e.preventDefault();
@@ -386,7 +501,36 @@ export default function Workspace() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [modal, adding, busy]);
+  }, [locked, modal, adding, busy]);
+  const paletteCommands: PaletteCommand[] = [
+    { id: "nav-dash", label: t("Dashboard", "ড্যাশবোর্ড"), group: "Navigation", run: () => navigate("dashboard") },
+    { id: "nav-browsers", label: t("Browser Hub", "ব্রাউজার হাব"), group: "Navigation", run: () => navigate("browsers") },
+    { id: "nav-social", label: t("Social Hub", "সোশ্যাল হাব"), group: "Navigation", run: () => navigate("social") },
+    { id: "nav-apps", label: t("Desktop Apps", "ডেস্কটপ অ্যাপ"), group: "Navigation", run: () => navigate("apps") },
+    { id: "nav-ws", label: t("Workspaces", "ওয়ার্কস্পেস"), group: "Orvian 3.5", run: () => navigate("workspaces") },
+    { id: "nav-split", label: t("Split Screen", "স্প্লিট স্ক্রিন"), group: "Orvian 3.5", run: () => navigate("split") },
+    { id: "nav-email", label: t("Email Hub", "ইমেইল হাব"), group: "Orvian 4.0", run: () => navigate("email") },
+    { id: "nav-tools", label: t("Productivity Tools", "প্রোডাক্টিভিটি টুলস"), group: "Orvian 4.0", run: () => navigate("tools") },
+    { id: "nav-prompts", label: t("Prompt Library", "প্রম্পট লাইব্রেরি"), group: "Orvian 4.0", run: () => navigate("prompts") },
+    { id: "nav-auto", label: t("Automation", "অটোমেশন"), group: "Orvian 4.5", run: () => navigate("automation") },
+    { id: "nav-notif", label: t("Notifications", "নোটিফিকেশন"), group: "Orvian 4.0", run: () => navigate("notifications") },
+    { id: "nav-health", label: t("System Health & Backup", "সিস্টেম হেলথ ও ব্যাকআপ"), group: "Orvian 5.5", run: () => navigate("health") },
+    { id: "nav-assistant", label: t("Local Assistant", "লোকাল অ্যাসিস্ট্যান্ট"), group: "Orvian 6.0", run: () => navigate("assistant") },
+    { id: "nav-settings", label: t("Settings", "সেটিংস"), group: "System", run: () => navigate("settings") },
+    { id: "act-add", label: t("Add Account", "অ্যাকাউন্ট যোগ"), group: "Actions", run: () => home("add") },
+    { id: "act-theme", label: t("Toggle Light/Dark Theme", "থিম বদলান"), group: "Actions", run: () => setPrefs((p) => ({ ...p, light: !p.light })) },
+    { id: "act-mask", label: t("Toggle Privacy Mask", "প্রাইভেসি মাস্ক"), group: "Security", run: () => setPrefs((p) => ({ ...p, mask: !p.mask })) },
+    { id: "act-lock", label: t("Lock Orvian", "Orvian লক করুন"), group: "Security", run: () => setLocked(true) },
+    ...workspaces.map((w) => ({
+      id: "ws-" + w.id,
+      label: w.name,
+      group: "Workspaces",
+      run: () => {
+        switchWorkspace(w.id);
+        navigate(w.defaultView);
+      },
+    })),
+  ];
   const add = t("Add account", "অ্যাকাউন্ট যোগ");
   const addBtn = (
     <button
@@ -586,7 +730,7 @@ export default function Workspace() {
       <aside className="rail">
         <div className="brand">
           <img src="/orvian.svg" alt="" /> Orvian{" "}
-          <small className="flag">3.0</small>
+          <small className="flag">3.0→6.0</small>
           <span className="sp" />
           <button
             className="icon"
@@ -596,6 +740,33 @@ export default function Workspace() {
             {light ? <Moon /> : <Sun />}
           </button>
         </div>
+        {!adding && (
+          <div className="ov-ws-picker" title={t("Active Workspace", "সক্রিয় ওয়ার্কস্পেস")}>
+            <span className="ov-dot" style={{ background: activeWs?.color || "#65E0C1" }} />
+            <select
+              value={activeWsId}
+              aria-label="Workspace"
+              onChange={(e) => {
+                const nextId = e.target.value;
+                switchWorkspace(nextId);
+                const found = workspaces.find((w) => w.id === nextId);
+                if (found) navigate(found.defaultView);
+              }}
+            >
+              {workspaces.map((w) => (
+                <option key={w.id} value={w.id}>{w.name}</option>
+              ))}
+            </select>
+            <button
+              className="icon"
+              title="Command Center (Ctrl+K)"
+              aria-label="Command Center"
+              onClick={() => setPaletteOpen(true)}
+            >
+              <Command size={14} />
+            </button>
+          </div>
+        )}
         {adding ? (
           <div className="stack">
             <h2>{t("Sign in", "লগইন করুন")}</h2>
@@ -636,7 +807,7 @@ export default function Workspace() {
           <>
             <button
               disabled={busy}
-              className={"nav " + (!active && !browser && !desktop ? "on" : "")}
+              className={"nav " + (!active && !browser && !desktop && !extraView ? "on" : "")}
               onClick={() => home()}
             >
               <PanelLeft />
@@ -665,6 +836,79 @@ export default function Workspace() {
             >
               <AppWindow />
               {t("Desktop Apps", "ডেস্কটপ অ্যাপ")}
+            </button>
+            <div className="ov-rail-section">{t("Workspace Suite", "ওয়ার্কস্পেস স্যুট")}</div>
+            <button
+              className={"nav " + (extraView === "workspaces" ? "on" : "")}
+              disabled={busy}
+              onClick={() => navigate("workspaces")}
+            >
+              <Layers />
+              {t("Workspaces", "ওয়ার্কস্পেস")}
+            </button>
+            <button
+              className={"nav " + (extraView === "split" ? "on" : "")}
+              disabled={busy}
+              onClick={() => navigate("split")}
+            >
+              <Columns2 />
+              {t("Split Screen", "স্প্লিট স্ক্রিন")}
+            </button>
+            <button
+              className={"nav " + (extraView === "email" ? "on" : "")}
+              disabled={busy}
+              onClick={() => navigate("email")}
+            >
+              <Mail />
+              {t("Email", "ইমেইল")}
+            </button>
+            <button
+              className={"nav " + (extraView === "tools" ? "on" : "")}
+              disabled={busy}
+              onClick={() => navigate("tools")}
+            >
+              <Wrench />
+              {t("Tools", "টুলস")}
+            </button>
+            <button
+              className={"nav " + (extraView === "prompts" ? "on" : "")}
+              disabled={busy}
+              onClick={() => navigate("prompts")}
+            >
+              <BookOpen />
+              {t("Prompts", "প্রম্পট")}
+            </button>
+            <button
+              className={"nav " + (extraView === "automation" ? "on" : "")}
+              disabled={busy}
+              onClick={() => navigate("automation")}
+            >
+              <Zap />
+              {t("Automation", "অটোমেশন")}
+            </button>
+            <button
+              className={"nav " + (extraView === "notifications" ? "on" : "")}
+              disabled={busy}
+              onClick={() => navigate("notifications")}
+            >
+              <Bell />
+              {t("Notifications", "নোটিফিকেশন")}
+            </button>
+            <button
+              className={"nav " + (extraView === "health" ? "on" : "")}
+              disabled={busy}
+              onClick={() => navigate("health")}
+            >
+              <Activity />
+              {t("Health & Backup", "হেলথ ও ব্যাকআপ")}
+            </button>
+            <button
+              className={"nav " + (extraView === "assistant" ? "on" : "")}
+              disabled={busy}
+              onClick={() => navigate("assistant")}
+            >
+              <Sparkles />
+              {t("Assistant", "অ্যাসিস্ট্যান্ট")}
             </button>
             {addBtn}
             <div className="row">
@@ -726,14 +970,25 @@ export default function Workspace() {
           </button>
           <span className="sp" />
           {!adding && (
-            <button
-              className="icon"
-              disabled={busy}
-              onClick={() => home("settings")}
-            >
-              <Settings />
-              {t("Settings", "সেটিংস")}
-            </button>
+            <>
+              <button
+                className="icon"
+                disabled={busy}
+                title={t("Lock", "লক")}
+                aria-label="Lock"
+                onClick={() => setLocked(true)}
+              >
+                <Lock size={14} />
+              </button>
+              <button
+                className="icon"
+                disabled={busy}
+                onClick={() => navigate("settings")}
+              >
+                <Settings />
+                {t("Settings", "সেটিংস")}
+              </button>
+            </>
           )}
         </div>
       </aside>
@@ -768,7 +1023,161 @@ export default function Workspace() {
           lock={setBusy}
         />
       )}{" "}
-      {!browser && !desktop && !id && (
+      {extraView === "workspaces" && !id && (
+        <WorkspacesView
+          bn={bn}
+          workspaces={workspaces}
+          activeId={activeWsId}
+          onSelect={switchWorkspace}
+          onChange={persistWorkspaces}
+          onNavigate={navigate}
+        />
+      )}
+      {extraView === "split" && !id && (
+        <SplitScreen
+          bn={bn}
+          onNavigate={navigate}
+          renderPane={(key) =>
+            key === "tools" ? (
+              <ProductivityTools bn={bn} />
+            ) : key === "prompts" ? (
+              <PromptLibrary bn={bn} onToast={showToast} />
+            ) : key === "email" ? (
+              <EmailHub bn={bn} mask={mask} />
+            ) : key === "notifications" ? (
+              <NotificationsCenter
+                bn={bn}
+                items={notifications}
+                dnd={dnd}
+                privacyPreview={privacyPreview}
+                onToggleDnd={() => {
+                  const next = !dnd;
+                  setDnd(next);
+                  saveJson(STORAGE_KEYS.dnd, next);
+                }}
+                onTogglePrivacyPreview={() => {
+                  const next = !privacyPreview;
+                  setPrivacyPreview(next);
+                  saveJson(STORAGE_KEYS.privacyPreview, next);
+                }}
+                onMarkAllRead={() => {
+                  const next = notifications.map((n) => ({ ...n, read: true }));
+                  setNotifications(next);
+                  saveJson(STORAGE_KEYS.notifications, next);
+                }}
+                onClear={() => {
+                  setNotifications([]);
+                  saveJson(STORAGE_KEYS.notifications, []);
+                }}
+                onOpenTarget={navigate}
+              />
+            ) : key === "health" ? (
+              <SystemHealth
+                bn={bn}
+                accountCount={rows.length}
+                workspaceCount={workspaces.length}
+                activeWorkspaceName={activeWs?.name || "Personal"}
+                onToast={showToast}
+              />
+            ) : (
+              <OrvianAssistant
+                bn={bn}
+                workspaces={workspaces}
+                onNavigate={navigate}
+                onSwitchWorkspace={switchWorkspace}
+                onTogglePrivacy={() => setPrefs((p) => ({ ...p, mask: !p.mask }))}
+                onToggleDnd={() => {
+                  const next = !dnd;
+                  setDnd(next);
+                  saveJson(STORAGE_KEYS.dnd, next);
+                }}
+                onLock={() => setLocked(true)}
+              />
+            )
+          }
+        />
+      )}
+      {extraView === "email" && !id && <EmailHub bn={bn} mask={mask} />}
+      {extraView === "tools" && !id && <ProductivityTools bn={bn} />}
+      {extraView === "prompts" && !id && (
+        <PromptLibrary bn={bn} onToast={showToast} />
+      )}
+      {extraView === "automation" && !id && (
+        <AutomationHub bn={bn} onRunAction={runWorkflowAction} />
+      )}
+      {extraView === "notifications" && !id && (
+        <NotificationsCenter
+          bn={bn}
+          items={notifications}
+          dnd={dnd}
+          privacyPreview={privacyPreview}
+          onToggleDnd={() => {
+            const next = !dnd;
+            setDnd(next);
+            saveJson(STORAGE_KEYS.dnd, next);
+          }}
+          onTogglePrivacyPreview={() => {
+            const next = !privacyPreview;
+            setPrivacyPreview(next);
+            saveJson(STORAGE_KEYS.privacyPreview, next);
+          }}
+          onMarkAllRead={() => {
+            const next = notifications.map((n) => ({ ...n, read: true }));
+            setNotifications(next);
+            saveJson(STORAGE_KEYS.notifications, next);
+          }}
+          onClear={() => {
+            setNotifications([]);
+            saveJson(STORAGE_KEYS.notifications, []);
+          }}
+          onOpenTarget={navigate}
+        />
+      )}
+      {extraView === "health" && !id && (
+        <SystemHealth
+          bn={bn}
+          accountCount={rows.length}
+          workspaceCount={workspaces.length}
+          activeWorkspaceName={activeWs?.name || "Personal"}
+          onToast={showToast}
+        />
+      )}
+      {extraView === "assistant" && !id && (
+        <OrvianAssistant
+          bn={bn}
+          workspaces={workspaces}
+          onNavigate={navigate}
+          onSwitchWorkspace={switchWorkspace}
+          onTogglePrivacy={() => setPrefs((p) => ({ ...p, mask: !p.mask }))}
+          onToggleDnd={() => {
+            const next = !dnd;
+            setDnd(next);
+            saveJson(STORAGE_KEYS.dnd, next);
+          }}
+          onLock={() => setLocked(true)}
+        />
+      )}
+      {extraView === "settings" && !id && (
+        <SettingsView
+          bn={bn}
+          light={light}
+          mask={mask}
+          theme={theme}
+          privacyPreview={privacyPreview}
+          onToggleLight={() => setPrefs((p) => ({ ...p, light: !p.light }))}
+          onToggleBn={() => setPrefs((p) => ({ ...p, bn: !p.bn }))}
+          onToggleMask={() => setPrefs((p) => ({ ...p, mask: !p.mask }))}
+          onTogglePrivacyPreview={() => {
+            const next = !privacyPreview;
+            setPrivacyPreview(next);
+            saveJson(STORAGE_KEYS.privacyPreview, next);
+          }}
+          onSetTheme={setTheme}
+          onLockNow={() => setLocked(true)}
+          onToast={showToast}
+        />
+      )}
+      {!browser && !desktop && !extraView && !id && (
         <main className="hub">
           {!rows.length ? (
             <section className="hero panel">
@@ -1014,6 +1423,18 @@ export default function Workspace() {
             </>
           )}
         </Sheet>
+      )}
+      <CommandCenter
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        commands={paletteCommands}
+        bn={bn}
+      />
+      {locked && <LockScreen bn={bn} onUnlock={() => setLocked(false)} />}
+      {toast && (
+        <div className="ov-toast" role="status">
+          {toast}
+        </div>
       )}
     </div>
   );

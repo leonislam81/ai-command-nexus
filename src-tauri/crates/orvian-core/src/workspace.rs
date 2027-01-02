@@ -23,9 +23,17 @@ pub enum Social {
     X,
     Discord,
     LinkedIn,
+    Pinterest,
+    Reddit,
+    TikTok,
+    Teams,
+    Slack,
     Gmail,
     YouTube,
     Outlook,
+    YahooMail,
+    ProtonMail,
+    ZohoMail,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Service {
@@ -46,7 +54,10 @@ services! {
 Browser::Chrome=>"chrome",Browser::Edge=>"edge",Browser::Firefox=>"firefox",Browser::Brave=>"brave",Browser::Opera=>"opera",
 Social::WhatsApp=>"whatsapp",Social::WhatsAppBusiness=>"whatsapp-business",Social::Telegram=>"telegram",
 Social::Facebook=>"facebook",Social::Messenger=>"messenger",Social::Instagram=>"instagram",Social::X=>"x",
-Social::Discord=>"discord",Social::LinkedIn=>"linkedin",Social::Gmail=>"gmail",Social::YouTube=>"youtube",Social::Outlook=>"outlook"
+Social::Discord=>"discord",Social::LinkedIn=>"linkedin",Social::Pinterest=>"pinterest",Social::Reddit=>"reddit",
+Social::TikTok=>"tiktok",Social::Teams=>"teams",Social::Slack=>"slack",
+Social::Gmail=>"gmail",Social::YouTube=>"youtube",Social::Outlook=>"outlook",
+Social::YahooMail=>"yahoo-mail",Social::ProtonMail=>"proton-mail",Social::ZohoMail=>"zoho-mail"
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -268,6 +279,23 @@ impl Hub {
                 "https://web.whatsapp.com/"
             }
             Service::Social(Social::Telegram) => "https://web.telegram.org/",
+            Service::Social(Social::Facebook) => "https://www.facebook.com/",
+            Service::Social(Social::Messenger) => "https://www.messenger.com/",
+            Service::Social(Social::Instagram) => "https://www.instagram.com/",
+            Service::Social(Social::X) => "https://x.com/",
+            Service::Social(Social::LinkedIn) => "https://www.linkedin.com/",
+            Service::Social(Social::Discord) => "https://discord.com/app",
+            Service::Social(Social::Pinterest) => "https://www.pinterest.com/",
+            Service::Social(Social::Reddit) => "https://www.reddit.com/",
+            Service::Social(Social::TikTok) => "https://www.tiktok.com/",
+            Service::Social(Social::YouTube) => "https://www.youtube.com/",
+            Service::Social(Social::Teams) => "https://teams.microsoft.com/",
+            Service::Social(Social::Slack) => "https://app.slack.com/client",
+            Service::Social(Social::Gmail) => "https://mail.google.com/",
+            Service::Social(Social::Outlook) => "https://outlook.live.com/",
+            Service::Social(Social::YahooMail) => "https://mail.yahoo.com/",
+            Service::Social(Social::ProtonMail) => "https://mail.proton.me/",
+            Service::Social(Social::ZohoMail) => "https://mail.zoho.com/",
             _ => return Err("Unsupported messaging service".into()),
         };
         let (ticket, storage) = self.select(space, id)?;

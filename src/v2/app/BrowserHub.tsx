@@ -28,16 +28,58 @@ type Reply = {
   apps: { created?: string; browsers: Profile[]; docked: string[] };
 };
 const engines = ["Chrome", "Edge", "Brave", "Opera", "Firefox"];
-const services = ["WhatsApp", "WhatsApp Business", "Telegram"];
+const services = [
+  "WhatsApp",
+  "WhatsApp Business",
+  "Telegram",
+  "Facebook",
+  "Messenger",
+  "Instagram",
+  "X",
+  "LinkedIn",
+  "Discord",
+  "Pinterest",
+  "Reddit",
+  "TikTok",
+  "YouTube",
+  "Microsoft Teams",
+  "Slack",
+];
+const socialColors: Record<string, string> = {
+  WhatsApp: "#25D366",
+  "WhatsApp Business": "#128C7E",
+  Telegram: "#229ED9",
+  Facebook: "#1877F2",
+  Messenger: "#0099FF",
+  Instagram: "#E4405F",
+  X: "#9BAAC0",
+  LinkedIn: "#0A66C2",
+  Discord: "#5865F2",
+  Pinterest: "#E60023",
+  Reddit: "#FF4500",
+  TikTok: "#65E0C1",
+  YouTube: "#FF0000",
+  "Microsoft Teams": "#6264A7",
+  Slack: "#4A154B",
+};
 const logo = (s: string) =>
   services.includes(s) ? (
-    <span className={"social-icon social-" + services.indexOf(s)}>
+    <span
+      className={"social-icon social-" + services.indexOf(s)}
+      style={
+        services.indexOf(s) > 2
+          ? { background: socialColors[s] || "#6C8CFF", color: "#fff" }
+          : undefined
+      }
+    >
       {s === "Telegram" ? (
         <Send />
       ) : s === "WhatsApp" ? (
         <MessageCircle />
-      ) : (
+      ) : s === "WhatsApp Business" ? (
         <Briefcase />
+      ) : (
+        <strong style={{ fontSize: 13 }}>{s.slice(0, 2)}</strong>
       )}
     </span>
   ) : (

@@ -125,10 +125,22 @@ impl Drop for Page {
     }
 }
 use orvian_core::workspace::{Hub, Service, Social, Storage};
-const SOCIAL: [(&str, Social); 3] = [
+const SOCIAL: [(&str, Social); 15] = [
     ("WhatsApp", Social::WhatsApp),
     ("WhatsApp Business", Social::WhatsAppBusiness),
     ("Telegram", Social::Telegram),
+    ("Facebook", Social::Facebook),
+    ("Messenger", Social::Messenger),
+    ("Instagram", Social::Instagram),
+    ("X", Social::X),
+    ("LinkedIn", Social::LinkedIn),
+    ("Discord", Social::Discord),
+    ("Pinterest", Social::Pinterest),
+    ("Reddit", Social::Reddit),
+    ("TikTok", Social::TikTok),
+    ("YouTube", Social::YouTube),
+    ("Microsoft Teams", Social::Teams),
+    ("Slack", Social::Slack),
 ];
 fn social_space(root: &Path) -> orvian_core::Result<(Hub, Uuid)> {
     let hub = Hub::open(&root.join("messaging"))?;
@@ -166,7 +178,7 @@ pub async fn open(root: &Path, id: &str, private: bool) -> Result<Win> {
     let folder = root.join("browser-start");
     std::fs::create_dir_all(&folder).map_err(|_| "No launch directory")?;
     let page = Page(folder.join(format!("{marker}.html")));
-    std::fs::write(&page.0,format!("<!doctype html><meta charset=utf-8><title>{marker}</title><style>body{{background:#0c101b;color:#edf5fc;display:grid;place-content:center;height:90vh;text-align:center;font:16px Segoe UI}}b{{color:#72eed9;font-size:32px}}</style><b>Orvian Â· {}</b><p>Press Ctrl + L to browse or Ctrl + T for a new tab.</p>",row.browser)).map_err(|_|"Cannot write start page")?;
+    std::fs::write(&page.0,format!("<!doctype html><meta charset=utf-8><title>{marker}</title><style>body{{background:#0c101b;color:#edf5fc;display:grid;place-content:center;height:90vh;text-align:center;font:16px Segoe UI}}b{{color:#72eed9;font-size:32px}}</style><b>Orvian · {}</b><p>Press Ctrl + L to browse or Ctrl + T for a new tab.</p>",row.browser)).map_err(|_|"Cannot write start page")?;
     let mut dir = directory(root, id, private);
     if let Some(key) = id.strip_prefix("social/") {
         if private {
@@ -563,7 +575,7 @@ fn social_switch_storage() {
         return;
     }
     let mut dirs = vec![];
-    for (name, _) in SOCIAL {
+    for &(name, _) in &SOCIAL[..3] {
         for i in 1..=3 {
             let args = [name.into(), format!("Account {i}")];
             let id = create(&root, &args).unwrap();

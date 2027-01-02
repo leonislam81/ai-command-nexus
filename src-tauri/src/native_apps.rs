@@ -811,8 +811,15 @@ fn desktop_live_resize() {
             std::thread::spawn(move || {
                 let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
                 let mut ok = true;
-                let browsers = std::env::var_os("ORVIAN_BROWSERS").is_some();
-                let ids: Vec<String> = if browsers {
+                let social = std::env::var_os("ORVIAN_SOCIAL_TEST").is_some();
+                let browsers = social || std::env::var_os("ORVIAN_BROWSERS").is_some();
+                let ids: Vec<String> = if social {
+                    vec![
+                        "WhatsApp".into(),
+                        "WhatsApp Business".into(),
+                        "Telegram".into(),
+                    ]
+                } else if browsers {
                     let mut seen = std::collections::HashSet::new();
                     browser::rows(&root)
                         .into_iter()
@@ -822,14 +829,16 @@ fn desktop_live_resize() {
                 } else {
                     catalog(&[]).into_iter().map(|a| a.id).collect()
                 };
-                ok &= if browsers {
+                ok &= if social {
+                    ids.len() == 3
+                } else if browsers {
                     ids.len() == 5
                 } else {
                     !ids.is_empty()
                 };
                 let mut ids = ids;
                 let mut first = None;
-                if browsers {
+                if browsers && !social {
                     let chrome = ids
                         .iter()
                         .find(|s| s.starts_with("Chrome/"))
@@ -842,7 +851,8 @@ fn desktop_live_resize() {
                     ids.push(second.id);
                     ids.push(chrome);
                 }
-                let managed = std::env::var_os("ORVIAN_MANAGED_TEST").is_some() && browsers;
+                let managed =
+                    social || std::env::var_os("ORVIAN_MANAGED_TEST").is_some() && browsers;
                 if managed {
                     let mut group = vec![];
                     for id in ids.iter().take(5) {
@@ -853,6 +863,7 @@ fn desktop_live_resize() {
                     }
                     ids = group;
                 }
+                let mut test_windows = Vec::new();
                 for (index, id) in ids.into_iter().enumerate() {
                     let mut check = || -> Result<()> {
                         tauri::async_runtime::block_on(handle(
@@ -862,6 +873,19 @@ fn desktop_live_resize() {
                             vec![id.clone()],
                         ))?;
                         let tile = TILES.lock().unwrap().first().cloned().ok_or("not docked")?;
+                        if social {
+                            test_windows.push(tile.win);
+                            let expected = if index < 6 { "WhatsApp" } else { "Telegram" };
+                            for _ in 0..240 {
+                                if browser::marked(tile.win.w, expected) {
+                                    break;
+                                }
+                                std::thread::sleep(Duration::from_millis(250));
+                            }
+                            if !browser::marked(tile.win.w, expected) {
+                                return Err("Site title missing".into());
+                            }
+                        }
                         if browsers {
                             match if managed { [0, 5, 6][index % 3] } else { index } {
                                 0 => first = Some(tile.win.w),
@@ -920,6 +944,28 @@ fn desktop_live_resize() {
                     ok &= r.is_ok();
                 }
                 release(&app);
+                if social {
+                    #[link(name = "user32")]
+                    extern "system" {
+                        fn PostMessageW(w: isize, m: u32, a: usize, b: isize) -> i32;
+                    }
+                    for win in &test_windows {
+                        if win.alive() {
+                            unsafe {
+                                PostMessageW(win.w, 0x10, 0, 0);
+                            }
+                        }
+                    }
+                    for _ in 0..60 {
+                        if test_windows.iter().all(|w| !w.alive())
+                            && std::fs::remove_dir_all(&root).is_ok()
+                        {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(250));
+                    }
+                    ok &= !root.exists();
+                }
                 let _ = tx.send(ok);
                 app.exit(0);
             });

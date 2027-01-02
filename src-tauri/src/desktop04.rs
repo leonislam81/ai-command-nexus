@@ -738,7 +738,7 @@ pub fn run() {
                 pending: None,
             }));
             let w = tauri::WindowBuilder::new(app, "workspace")
-                .title("Orvian 3 · Phase 05")
+                .title("Orvian 3 · Phase 06")
                 .inner_size(1300., 850.)
                 .min_inner_size(840., 560.)
                 .build()?;

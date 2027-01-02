@@ -104,6 +104,20 @@ const assert = require("node:assert/strict");
         window.calls.push(a);
         if (a.type === "apps") {
           if (a.op === "createprofile") {
+            if (
+              ["WhatsApp", "WhatsApp Business", "Telegram"].includes(a.ids[0])
+            ) {
+              const list = (window.social ||= []);
+              const id = "social/" + list.length;
+              list.push({
+                id,
+                browser: a.ids[0],
+                label: a.ids[1],
+                slot: "",
+                running: true,
+              });
+              return { apps: { created: id, browsers: list } };
+            }
             window.extra = {
               browser: a.ids[0],
               label: a.ids[1],
@@ -134,7 +148,10 @@ const assert = require("node:assert/strict");
                     id: browser + "/" + i,
                     running: false,
                   }))
-                  .concat(window.extra ? [window.extra] : []),
+                  .concat(
+                    window.extra ? [window.extra] : [],
+                    window.social || [],
+                  ),
                 docked: window.selectedBrowser || [],
               },
             };
@@ -422,6 +439,34 @@ const assert = require("node:assert/strict");
   assert.equal(await dropdown.inputValue(), "managed:test");
   await btn("All profiles");
   console.log("Browser Hub interactions passed");
+  await btn("Social");
+  for (const service of ["WhatsApp", "WhatsApp Business", "Telegram"]) {
+    for (let n = 1; n <= 3; n++) {
+      await p.locator('.bh-bar button[title="Add ' + service + '"]').click();
+      await p.fill(".bh-overlay input", service + " " + n);
+      await btn("Create and open");
+      await dropdown.waitFor();
+      assert.equal(
+        await dropdown.inputValue(),
+        "social/" + ((await dropdown.locator("option").count()) - 1),
+      );
+      await btn("All accounts");
+    }
+  }
+  assert.equal(await p.locator(".bh-row").count(), 9);
+  await p.locator(".bh-open").first().click();
+  for (const n of [8, 4, 0]) {
+    await dropdown.selectOption("social/" + n);
+    await p.waitForFunction(
+      (i) => window.selectedBrowser?.[0] === "social/" + i,
+      n,
+    );
+  }
+  await btn("All accounts");
+  await btn("Browsers");
+  await p.locator(".bh-row").first().waitFor();
+  assert.equal(await p.locator(".bh").getByText("Telegram 3").count(), 0);
+  console.log("Social Hub interactions passed");
   await btn("Desktop Apps");
   const card = (name) => p.locator(".app-card").filter({ hasText: name });
   await card("Muse").getByRole("button", { name: "Open" }).click();

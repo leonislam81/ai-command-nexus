@@ -1,3 +1,4 @@
+import { Users } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -44,7 +45,7 @@ const key = (id: string) =>
 const providers = platforms.map((p) => ({ ...p, code: key(p.id) }));
 const icon = (code: string) => providers.find((p) => p.code === code)!.id;
 export default function Workspace() {
-  const [browser, setBrowser] = useState(false);
+  const [browser, setBrowser] = useState("");
   const [desktop, setDesktop] = useState(false);
   const [prefs, setPrefs] = useState(preferences),
     { light, bn, mask } = prefs;
@@ -253,7 +254,7 @@ export default function Workspace() {
   }, [id, provider, checks[id], bn]);
   function reset() {
     setDesktop(false);
-    setBrowser(false);
+    setBrowser("");
     focus("");
     stage("");
     pick("");
@@ -274,8 +275,8 @@ export default function Workspace() {
         );
         choose(available ?? "");
       }
-      if (next === "browsers") {
-        setBrowser(true);
+      if (next === "browsers" || next === "social") {
+        setBrowser(next);
         return;
       }
       if (next === "apps") {
@@ -313,7 +314,7 @@ export default function Workspace() {
         return;
       }
       setDesktop(false);
-      setBrowser(false);
+      setBrowser("");
       focus(a.id);
       stage("");
       show("");
@@ -642,12 +643,20 @@ export default function Workspace() {
               {t("Dashboard", "ড্যাশবোর্ড")}
             </button>
             <button
-              className={"nav " + (browser ? "on" : "")}
+              className={"nav " + (browser === "browsers" ? "on" : "")}
               disabled={busy}
               onClick={() => home("browsers")}
             >
               <Globe />
               {t("Browsers", "ব্রাউজার")}
+            </button>
+            <button
+              className={"nav " + (browser === "social" ? "on" : "")}
+              disabled={busy}
+              onClick={() => home("social")}
+            >
+              <Users />
+              {t("Social", "সোশ্যাল")}
             </button>
             <button
               className={"nav " + (desktop ? "on" : "")}
@@ -750,7 +759,15 @@ export default function Workspace() {
         </main>
       )}
       {desktop && !id && <DesktopApps bn={bn} lock={setBusy} />}
-      {browser && !id && <BrowserHub bn={bn} mask={mask} lock={setBusy} />}{" "}
+      {browser && !id && (
+        <BrowserHub
+          key={browser}
+          social={browser === "social"}
+          bn={bn}
+          mask={mask}
+          lock={setBusy}
+        />
+      )}{" "}
       {!browser && !desktop && !id && (
         <main className="hub">
           {!rows.length ? (

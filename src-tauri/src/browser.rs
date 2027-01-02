@@ -113,7 +113,7 @@ fn installed_rows() -> Vec<BrowserRow> {
 extern "system" {
     fn GetWindowTextW(w: isize, b: *mut u16, n: i32) -> i32;
 }
-fn marked(w: isize, marker: &str) -> bool {
+pub(super) fn marked(w: isize, marker: &str) -> bool {
     let mut text = [0; 512];
     let n = unsafe { GetWindowTextW(w, text.as_mut_ptr(), 512) };
     n > 0 && String::from_utf16_lossy(&text[..n as usize]).contains(marker)
@@ -122,6 +122,28 @@ struct Page(PathBuf);
 impl Drop for Page {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
+    }
+}
+use orvian_core::workspace::{Hub, Service, Social, Storage};
+const SOCIAL: [(&str, Social); 3] = [
+    ("WhatsApp", Social::WhatsApp),
+    ("WhatsApp Business", Social::WhatsAppBusiness),
+    ("Telegram", Social::Telegram),
+];
+fn social_space(root: &Path) -> orvian_core::Result<(Hub, Uuid)> {
+    let hub = Hub::open(&root.join("messaging"))?;
+    let space = match hub.spaces()?.first() {
+        Some(s) => s.id,
+        None => hub.create("Social")?,
+    };
+    Ok((hub, space))
+}
+fn destination(root: &Path, key: &str) -> orvian_core::Result<(PathBuf, &'static str)> {
+    let (mut hub, space) = social_space(root)?;
+    let (_, storage, url) = hub.select_messaging(space, Uuid::parse_str(key)?)?;
+    match storage {
+        Storage::Persistent(dir) => Ok((dir, url)),
+        _ => Err("Missing account storage".into()),
     }
 }
 pub async fn open(root: &Path, id: &str, private: bool) -> Result<Win> {
@@ -144,10 +166,19 @@ pub async fn open(root: &Path, id: &str, private: bool) -> Result<Win> {
     let folder = root.join("browser-start");
     std::fs::create_dir_all(&folder).map_err(|_| "No launch directory")?;
     let page = Page(folder.join(format!("{marker}.html")));
-    std::fs::write(&page.0,format!("<!doctype html><meta charset=utf-8><title>{marker}</title><style>body{{background:#0c101b;color:#edf5fc;display:grid;place-content:center;height:90vh;text-align:center;font:16px Segoe UI}}b{{color:#72eed9;font-size:32px}}</style><b>Orvian · {}</b><p>Press Ctrl + L to browse or Ctrl + T for a new tab.</p>",row.browser)).map_err(|_|"Cannot write start page")?;
+    std::fs::write(&page.0,format!("<!doctype html><meta charset=utf-8><title>{marker}</title><style>body{{background:#0c101b;color:#edf5fc;display:grid;place-content:center;height:90vh;text-align:center;font:16px Segoe UI}}b{{color:#72eed9;font-size:32px}}</style><b>Orvian Â· {}</b><p>Press Ctrl + L to browse or Ctrl + T for a new tab.</p>",row.browser)).map_err(|_|"Cannot write start page")?;
+    let mut dir = directory(root, id, private);
+    if let Some(key) = id.strip_prefix("social/") {
+        if private {
+            return Err("Social accounts require persistent storage".into());
+        }
+        let (path, target) = destination(root, key).map_err(|e| e.to_string())?;
+        dir = Some(path);
+        std::fs::write(&page.0,format!(r#"<!doctype html><meta charset="utf-8"><title>{marker}</title><meta http-equiv="refresh" content="3;url={target}"><body style="background:#101923;color:white;font:18px Segoe UI;text-align:center;padding:20vh">Orvian · {}…"#,row.browser)).map_err(|_|"Cannot start account")?;
+    }
     let url = tauri::Url::from_file_path(&page.0).map_err(|_| "Invalid start page")?;
     let before: Vec<_> = windows().iter().map(|w| w.win.w).collect();
-    let dir = directory(root, id, private);
+
     let mut cmd = command(&row, dir.as_deref(), private)?;
     let mut child = cmd
         .arg(url.as_str())
@@ -204,6 +235,23 @@ pub fn create(root: &Path, args: &[String]) -> Result<String> {
         return Err("Choose a browser and name".into());
     };
     let name = label.trim();
+    if let Some((_, kind)) = SOCIAL.iter().find(|(n, _)| *n == browser) {
+        if !installed_rows().iter().any(|r| r.browser == "Chrome") {
+            return Err("Chrome required".into());
+        }
+        let (hub, space) = social_space(root).map_err(|e| e.to_string())?;
+        let service = Service::Social(*kind);
+        if hub
+            .list(space)
+            .map_err(|e| e.to_string())?
+            .iter()
+            .any(|i| i.service == service && i.name.to_lowercase() == name.to_lowercase())
+        {
+            return Err("Account name already used".into());
+        }
+        let id = hub.add(space, service, name).map_err(|e| e.to_string())?;
+        return Ok(format!("social/{id}"));
+    }
     if name.is_empty()
         || name.chars().count() > 60
         || name.chars().any(char::is_control)
@@ -257,6 +305,34 @@ pub fn rows(root: &Path) -> Vec<BrowserRow> {
             running,
             exe,
         })
+    }
+    if !root.join("messaging").exists() {
+        return out;
+    }
+    if let Some(exe) = out
+        .iter()
+        .find(|r| r.browser == "Chrome")
+        .map(|r| r.exe.clone())
+    {
+        if let Ok(accounts) = social_space(root).and_then(|(hub, space)| hub.list(space)) {
+            for item in accounts {
+                if let Some((name, _)) = SOCIAL
+                    .iter()
+                    .find(|(_, s)| Service::Social(*s) == item.service)
+                {
+                    let id = format!("social/{}", item.id);
+                    let running = OPEN.lock().unwrap().get(&id).is_some_and(|w| w.alive());
+                    out.push(BrowserRow {
+                        id,
+                        browser: name.to_string(),
+                        label: item.name,
+                        slot: String::new(),
+                        running,
+                        exe: exe.clone(),
+                    });
+                }
+            }
+        }
     }
     out
 }
@@ -478,4 +554,36 @@ fn selected_profile_window() {
         tauri::async_runtime::block_on(open(&root, &format!("Chrome/{slot}"), false)).unwrap();
     win.focus();
     println!("SELECTED {}", win.w);
+}
+
+#[test]
+fn social_switch_storage() {
+    let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    if !installed_rows().iter().any(|r| r.browser == "Chrome") {
+        return;
+    }
+    let mut dirs = vec![];
+    for (name, _) in SOCIAL {
+        for i in 1..=3 {
+            let args = [name.into(), format!("Account {i}")];
+            let id = create(&root, &args).unwrap();
+            assert!(create(&root, &args).is_err());
+            let key = id.strip_prefix("social/").unwrap();
+            let (path, url) = destination(&root, key).unwrap();
+            assert!(path.starts_with(root.join("messaging")));
+            assert!(!dirs.contains(&path));
+            assert!(rows(&root).iter().any(|r| r.id == id && r.browser == name));
+            assert_eq!(
+                url,
+                if name == "Telegram" {
+                    "https://web.telegram.org/"
+                } else {
+                    "https://web.whatsapp.com/"
+                }
+            );
+            dirs.push(path);
+        }
+    }
+    assert!(destination(&root, "../bad").is_err());
+    std::fs::remove_dir_all(root).unwrap();
 }

@@ -203,3 +203,19 @@
   border: 1px solid var(--line);
   border-radius: 12px;
 }
+
+.social-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  color: white;
+  background: #12875d;
+}
+.social-1 {
+  background: #097779;
+}
+.social-2 {
+  background: #168bd0;
+}

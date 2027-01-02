@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  MessageCircle,
+  Send,
+  Briefcase,
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
@@ -24,19 +27,36 @@ type Profile = {
 type Reply = {
   apps: { created?: string; browsers: Profile[]; docked: string[] };
 };
-const names = ["Chrome", "Edge", "Brave", "Opera", "Firefox"];
-const logo = (s: string) => (
-  <img alt="" width="32" height="32" src={`/browsers/${s}.svg`} />
-);
+const engines = ["Chrome", "Edge", "Brave", "Opera", "Firefox"];
+const services = ["WhatsApp", "WhatsApp Business", "Telegram"];
+const logo = (s: string) =>
+  services.includes(s) ? (
+    <span className={"social-icon social-" + services.indexOf(s)}>
+      {s === "Telegram" ? (
+        <Send />
+      ) : s === "WhatsApp" ? (
+        <MessageCircle />
+      ) : (
+        <Briefcase />
+      )}
+    </span>
+  ) : (
+    <img alt="" width="32" height="32" src={`/browsers/${s}.svg`} />
+  );
 export default function BrowserHub({
+  social,
   bn,
   mask,
   lock,
 }: {
+  social: boolean;
   bn: boolean;
   mask: boolean;
   lock: (b: boolean) => void;
 }) {
+  const names = social ? services : engines;
+  const filter = (items: Profile[]) =>
+    items.filter((r) => r.id.startsWith("social/") === social);
   const t = (a: string, b: string) => (bn ? b : a);
   const [rows, set] = useState<Profile[]>([]),
     [current, select] = useState(""),
@@ -44,7 +64,7 @@ export default function BrowserHub({
     [busy, wait] = useState(false),
     [error, fail] = useState(""),
     [privateMode, priv] = useState(false),
-    [expanded, expand] = useState<string[]>(["Chrome"]),
+    [expanded, expand] = useState<string[]>(social ? services : ["Chrome"]),
     [label, setLabel] = useState(""),
     [chosen, choose] = useState(""),
     [pins, pin] = useState<string[]>(() => {
@@ -58,6 +78,17 @@ export default function BrowserHub({
   const display = (a: Profile) =>
     mask ? a.browser + " #" + (rows.indexOf(a) + 1) : a.label;
   const desc = (a: Profile) => (mask ? "" : a.slot !== a.label ? a.slot : "");
+  function add(service: string) {
+    fail("");
+    choose(service);
+    if (!social || service === "all") return;
+    const used = rows
+      .filter((r) => r.browser === service)
+      .map((r) => r.label.toLowerCase());
+    let n = 1;
+    while (used.includes(service.toLowerCase() + " " + n)) n++;
+    setLabel(service + " " + n);
+  }
   async function run(op: string, id = "") {
     if (guard.current && op !== "browsers") {
       await new Promise((resolve) => setTimeout(resolve, 150));
@@ -77,7 +108,7 @@ export default function BrowserHub({
         });
         if (!result.apps.created) throw Error("Profile creation failed");
         id = result.apps.created;
-        set(result.apps.browsers);
+        set(filter(result.apps.browsers));
         setLabel("");
         choose("");
         op = "browse";
@@ -85,7 +116,7 @@ export default function BrowserHub({
       let { apps } = await invoke<Reply>("profile_action", {
         action: { type: "apps", op, ids: id ? [id] : [] },
       });
-      if (op !== "release") set(apps.browsers);
+      if (op !== "release") set(filter(apps.browsers));
       if (!silent) {
         select(id);
         priv(op === "private");
@@ -93,17 +124,20 @@ export default function BrowserHub({
         if (id) search("");
       } else if (!apps.docked.length) select("");
     } catch (e) {
-      if (!silent) {
+      if (!silent && op !== "createprofile") {
         select("");
         choose("");
       }
       fail(
-        t(
-          "Could not open the requested window. Check the browser for a prompt, then try again.",
-          "ব্রাউজারের কোনো অনুমতি বাকি আছে কি না দেখে আবার চেষ্টা করুন।",
-        ) +
-          " " +
-          String(e),
+        op === "createprofile"
+          ? t("Could not add account or profile. ", "যোগ করা যায়নি। ") +
+              String(e)
+          : t(
+              "Could not open the requested window. Check the browser for a prompt, then try again.",
+              "ব্রাউজারের কোনো অনুমতি বাকি আছে কি না দেখে আবার চেষ্টা করুন।",
+            ) +
+              " " +
+              String(e),
       );
     } finally {
       guard.current = false;
@@ -162,7 +196,9 @@ export default function BrowserHub({
       <main className="bh-dock">
         {logo(active.browser)}
         <select
-          aria-label="Switch profile"
+          aria-label={
+            social ? t("Switch account", "অ্যাকাউন্ট বদলান") : "Switch profile"
+          }
           disabled={busy}
           value={privateMode ? "" : current}
           onChange={(e) => void run("browse", e.target.value)}
@@ -185,7 +221,9 @@ export default function BrowserHub({
         {privateMode && <EyeOff />}
         <button disabled={busy} onClick={() => void run("release")}>
           <Undo2 />
-          {t("All profiles", "সব প্রোফাইল")}
+          {social
+            ? t("All accounts", "সব অ্যাকাউন্ট")
+            : t("All profiles", "সব প্রোফাইল")}
         </button>
       </main>
     );
@@ -199,21 +237,32 @@ export default function BrowserHub({
     <main className="bh">
       <div className="bh-head">
         <div className="bh-grow">
-          <small>ORVIAN　/　BROWSER HUB</small>
-          <h1>{t("Browsers", "ব্রাউজার")}</h1>
+          <small>ORVIAN　/　{social ? "SOCIAL HUB" : "BROWSER HUB"}</small>
+          <h1>
+            {social
+              ? t("Social accounts", "সোশ্যাল অ্যাকাউন্ট")
+              : t("Browsers", "ব্রাউজার")}
+          </h1>
           <p>
-            {t(
-              "Open a profile or return to its running window.",
-              "প্রোফাইল খুলুন বা চালু উইন্ডোতে ফিরুন।",
-            )}
+            {social
+              ? t(
+                  "One Chrome profile per account. Link each phone once, then switch here.",
+                  "প্রতি অ্যাকাউন্টের আলাদা Chrome প্রোফাইল। ফোন লিংক করে এখান থেকেই সুইচ করুন।",
+                )
+              : t(
+                  "Open a profile or return to its running window.",
+                  "প্রোফাইল খুলুন বা চালু উইন্ডোতে ফিরুন।",
+                )}
           </p>
         </div>
         <button title="Refresh" onClick={() => void run("browsers")}>
           <RefreshCw />
         </button>
-        <button className="bh-primary" onClick={() => choose("all")}>
+        <button className="bh-primary" onClick={() => add("all")}>
           <Plus />
-          {t("Add profile", "প্রোফাইল যোগ করুন")}
+          {social
+            ? t("Add account", "অ্যাকাউন্ট যোগ করুন")
+            : t("Add profile", "প্রোফাইল যোগ করুন")}
         </button>
       </div>
       <label className="bh-search">
@@ -228,7 +277,13 @@ export default function BrowserHub({
         />
         <span>{rows.filter(match).length}</span>
       </label>
-      {busy && <p role="status">{t("Opening browser…", "ব্রাউজার খুলছে…")}</p>}
+      {busy && (
+        <p role="status">
+          {social
+            ? t("Opening account…", "অ্যাকাউন্ট খুলছে…")
+            : t("Opening browser…", "ব্রাউজার খুলছে…")}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {!!pinned.length && (
         <>
@@ -252,7 +307,7 @@ export default function BrowserHub({
       )}
       {names.map((s) => {
         let items = rows.filter((a) => a.browser === s && match(a));
-        if (!items.length) return null;
+        if (!items.length && (!social || query)) return null;
         let open = expanded.includes(s) || !!query;
         return (
           <section key={s}>
@@ -271,23 +326,26 @@ export default function BrowserHub({
                 <span className="flag">{items.length}</span>
                 {open ? <ChevronDown /> : <ChevronRight />}
               </button>
-              <button
-                disabled={busy}
-                title="Private window"
-                onClick={() => void run("private", items[0].id)}
-              >
-                <EyeOff />
-                {t("Private", "প্রাইভেট")}
-              </button>
-              <button title={"Add " + s} onClick={() => choose(s)}>
+              {!social && (
+                <button
+                  disabled={busy}
+                  title="Private window"
+                  onClick={() => void run("private", items[0].id)}
+                >
+                  <EyeOff />
+                  {t("Private", "প্রাইভেট")}
+                </button>
+              )}
+              <button disabled={busy} title={"Add " + s} onClick={() => add(s)}>
                 <Plus />
+                {social && t("Add", "যোগ করুন")}
               </button>
             </div>
             {open && items.map(row)}
           </section>
         );
       })}
-      {!rows.some(match) && (
+      {(!social || !!query) && !rows.some(match) && (
         <p>
           {t(
             "No matching profiles. Try Refresh.",
@@ -298,12 +356,32 @@ export default function BrowserHub({
       {chosen && (
         <div className="bh-overlay">
           <section>
-            <h2>{t("Add profile", "প্রোফাইল যোগ করুন")}</h2>
+            {error && <p role="alert">{error}</p>}
+            <h2>
+              {social
+                ? t("Add account", "অ্যাকাউন্ট যোগ করুন")
+                : t("Add profile", "প্রোফাইল যোগ করুন")}
+            </h2>
             <p>
-              {t(
-                "Create an independent browser profile. Sign in once in the new window. Existing browser profiles stay unchanged.",
-                "আলাদা প্রোফাইল তৈরি করে নতুন উইন্ডোতে একবার লগইন করুন। আগের প্রোফাইল অপরিবর্তিত থাকবে।",
-              )}
+              {social
+                ? chosen === "all"
+                  ? t("Choose a service", "সার্ভিস বাছুন")
+                  : chosen === "Telegram"
+                    ? t(
+                        "On your phone open Telegram → Settings → Devices → Link Desktop Device.",
+                        "Telegram → Settings → Devices → Link Desktop Device থেকে QR স্ক্যান করুন।",
+                      )
+                    : t(
+                        "On your phone open " +
+                          chosen +
+                          " → Linked devices → Link a device. Scan the QR for this account.",
+                        chosen +
+                          " → Linked devices → Link a device থেকে QR স্ক্যান করুন।",
+                      )
+                : t(
+                    "Create an independent browser profile. Sign in once in the new window. Existing browser profiles stay unchanged.",
+                    "আলাদা প্রোফাইল তৈরি করে নতুন উইন্ডোতে একবার লগইন করুন। আগের প্রোফাইল অপরিবর্তিত থাকবে।",
+                  )}
             </p>
             {chosen !== "all" && (
               <form
@@ -315,6 +393,7 @@ export default function BrowserHub({
                 <label>
                   {chosen} · {t("Profile name", "প্রোফাইলের নাম")}
                   <input
+                    onFocus={(e) => e.currentTarget.select()}
                     autoFocus
                     required
                     maxLength={60}
@@ -335,8 +414,8 @@ export default function BrowserHub({
                 .map((s) => {
                   let a = rows.find((o) => o.browser === s);
                   return (
-                    a && (
-                      <button key={s} disabled={busy} onClick={() => choose(s)}>
+                    (social || a) && (
+                      <button key={s} disabled={busy} onClick={() => add(s)}>
                         {logo(s)}
                         {s}
                         <ArrowUpRight />
@@ -358,10 +437,15 @@ export default function BrowserHub({
       )}
       <div className="bh-note">
         <Globe />
-        {t(
-          "Private opens a fresh profile. Check the browser’s private indicator. Undocking does not close windows.",
-          "প্রাইভেট নতুন প্রোফাইলে খুলবে। ব্রাউজারের প্রাইভেট চিহ্ন দেখুন। ডক ছাড়লে উইন্ডো বন্ধ হয় না।",
-        )}
+        {social
+          ? t(
+              "Opening a profile does not confirm login. Check the account on the linked device. Undocking leaves the window open.",
+              "প্রোফাইল খুললেই লগইন নিশ্চিত হয় না। ফোনে অ্যাকাউন্ট যাচাই করুন। ডক ছাড়লেও উইন্ডো খোলা থাকে।",
+            )
+          : t(
+              "Private opens a fresh profile. Check the browser’s private indicator. Undocking does not close windows.",
+              "প্রাইভেট নতুন প্রোফাইলে খুলবে। ব্রাউজারের প্রাইভেট চিহ্ন দেখুন। ডক ছাড়লে উইন্ডো বন্ধ হয় না।",
+            )}
       </div>
     </main>
   );
